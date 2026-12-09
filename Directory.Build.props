@@ -11,4 +11,12 @@
     <Product>知库 · AI 知识库桌面软件</Product>
     <Version>1.0.0-beta</Version>
   </PropertyGroup>
+
+  <!-- 运行时文案资源：所有项目输出目录都放一份， Texts 从程序基目录读取 -->
+  <ItemGroup>
+    <Content Include="$(MSBuildThisFileDirectory)strings/zh-CN.json"
+             Link="Strings/zh-CN.json"
+             CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(MSBuildThisFileDirectory)strings/zh-CN.json')" />
+  </ItemGroup>
 </Project>

@@ -3,6 +3,7 @@ namespace AIKnowledgeBase.Tests;
 using AIKnowledgeBase.Core.Abstractions;
 using AIKnowledgeBase.Core.Models;
 using AIKnowledgeBase.Infrastructure.AI;
+using AIKnowledgeBase.Infrastructure.Tools;
 using Xunit;
 
 /// <summary>Agent 解析器与多轮编排的单元测试。用假引擎/假检索验证循环链路，不依赖真实 API。</summary>
@@ -66,7 +67,7 @@ public class AgentOrchestratorTests
             "Thought: 需要检索\nAction: search(Avalonia 经验)",
             "Thought: 已获得资料\nAnswer: 使用 Avalonia 开发跨平台桌面端。");
         var retrieval = new RecordingRetrieval();
-        var orchestrator = new AgentOrchestrator(retrieval);
+        var orchestrator = new AgentOrchestrator(MakeTools(retrieval));
 
         var events = new List<AgentEvent>();
         await foreach (var e in orchestrator.RunAsync(new AgentRequest
@@ -92,7 +93,7 @@ public class AgentOrchestratorTests
     {
         var engine = new ScriptedEngine(Enumerable.Repeat(
             "Thought: 继续思考", 10).ToArray());
-        var orchestrator = new AgentOrchestrator(new RecordingRetrieval());
+        var orchestrator = new AgentOrchestrator(MakeTools(new RecordingRetrieval()));
 
         var events = new List<AgentEvent>();
         await foreach (var e in orchestrator.RunAsync(new AgentRequest
@@ -114,7 +115,7 @@ public class AgentOrchestratorTests
     public async Task Orchestrator_Cancellation_YieldsErrorStep()
     {
         var engine = new ScriptedEngine("Thought: 慢速输出");
-        var orchestrator = new AgentOrchestrator(new RecordingRetrieval());
+        var orchestrator = new AgentOrchestrator(MakeTools(new RecordingRetrieval()));
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
@@ -132,12 +133,221 @@ public class AgentOrchestratorTests
         Assert.DoesNotContain(events, e => e is AgentFinished);
     }
 
+    // ---- Direct 模式的工具调用 ----
+
+    [Fact]
+    public void ParseDirect_PlainText_IsAnswer()
+    {
+        const string text = "今天是周三，适合学习 Avalonia。";
+        var output = AgentOutputParser.ParseDirect(text, 1);
+
+        Assert.Equal(text, output.Answer);
+        Assert.Null(output.Action);
+    }
+
+    [Fact]
+    public void ParseDirect_AnswerLabel_Stripped()
+    {
+        var output = AgentOutputParser.ParseDirect("Answer: **结论**：可用。", 1);
+
+        Assert.Equal("**结论**：可用。", output.Answer);
+        Assert.Null(output.Action);
+    }
+
+    [Fact]
+    public void ParseDirect_SingleLineAction_IsToolCall()
+    {
+        var output = AgentOutputParser.ParseDirect("time()", 1);
+
+        Assert.NotNull(output.Action);
+        Assert.Equal("time", output.Action!.ToolName);
+        Assert.Null(output.Answer);
+    }
+
+    [Fact]
+    public void ParseDirect_MultilineAnswerWithTimeWord_IsNotToolCall()
+    {
+        const string text = "当前时间是什么？\n这个问题需要看上下文，不能简单回答。";
+        var output = AgentOutputParser.ParseDirect(text, 1);
+
+        Assert.Null(output.Action);
+        Assert.Equal(text, output.Answer);
+    }
+
+    [Fact]
+    public async Task Orchestrator_Direct_CallsTimeTool_ThenStreamsAnswer()
+    {
+        var engine = new ScriptedEngine(
+            "Action: time()",
+            "现在是 2026 年 12 月 9 日。");
+        var orchestrator = new AgentOrchestrator(MakeTools(new RecordingRetrieval()));
+
+        var events = new List<AgentEvent>();
+        await foreach (var e in orchestrator.RunAsync(new AgentRequest
+        {
+            Question = "现在几点？",
+            History = Array.Empty<ChatMessage>(),
+            Mode = AgentMode.Direct,
+            UseTime = true
+        }, engine, CancellationToken.None))
+            events.Add(e);
+
+        Assert.Equal(2, engine.CallCount);
+        Assert.Contains(events, e => e is AgentStatus { Message: "正在获取当前时间" });
+        Assert.DoesNotContain(events, e => e is AgentStepAdded); // 直接回答不展示推理轨迹
+        var streamed = string.Concat(events.OfType<AgentAnswerDelta>().Select(d => d.Delta));
+        Assert.Contains("2026", streamed);
+        var finished = events.OfType<AgentFinished>().Single();
+        Assert.Equal(streamed, finished.Result.Answer);
+        Assert.Empty(finished.Result.Steps);
+    }
+
+    [Fact]
+    public async Task Orchestrator_Direct_UsesPreloadedContextAndSearchTool()
+    {
+        var engine = new ScriptedEngine(
+            "Action: search(Avalonia 经验)",
+            "Answer: 使用 Avalonia 开发。");
+        var retrieval = new RecordingRetrieval();
+        IReadOnlyList<SearchResult> preloaded = new[]
+        {
+            new SearchResult
+            {
+                Score = 0.9,
+                Chunk = new TextChunk
+                {
+                    Id = Guid.NewGuid(), DocumentId = Guid.NewGuid(),
+                    KnowledgeBaseId = Guid.NewGuid(), Content = "预加载资料",
+                    TokenCount = 10, DocumentName = "预载.pdf"
+                }
+            }
+        };
+        var orchestrator = new AgentOrchestrator(MakeTools(retrieval));
+
+        var events = new List<AgentEvent>();
+        await foreach (var e in orchestrator.RunAsync(new AgentRequest
+        {
+            Question = "有什么桌面端经验？",
+            History = Array.Empty<ChatMessage>(),
+            Mode = AgentMode.Direct,
+            UseKnowledgeBase = true,
+            PreloadedContext = preloaded
+        }, engine, CancellationToken.None))
+            events.Add(e);
+
+        Assert.Equal(2, engine.CallCount);
+        Assert.Single(retrieval.Calls);
+        Assert.Equal("Avalonia 经验", retrieval.Calls[0]);
+        Assert.Contains(engine.Contexts[0], r => r.Chunk.Content == "预加载资料");
+        var finished = events.OfType<AgentFinished>().Single();
+        Assert.Contains(finished.Result.Context, r => r.Chunk.Content == "预加载资料");
+        Assert.Contains(finished.Result.Context, r => r.Chunk.Content.Contains("Avalonia"));
+    }
+
+    [Fact]
+    public async Task Orchestrator_Direct_DisabledTool_DoesNotLeakActionText()
+    {
+        var engine = new ScriptedEngine(
+            "Action: web_search(今天天气)",
+            "基于已有信息回答。");
+        var orchestrator = new AgentOrchestrator(MakeTools(new RecordingRetrieval()));
+
+        var events = new List<AgentEvent>();
+        await foreach (var e in orchestrator.RunAsync(new AgentRequest
+        {
+            Question = "今天天气？",
+            History = Array.Empty<ChatMessage>(),
+            Mode = AgentMode.Direct,
+            UseWebSearch = false
+        }, engine, CancellationToken.None))
+            events.Add(e);
+
+        Assert.Equal(2, engine.CallCount);
+        var streamed = string.Concat(events.OfType<AgentAnswerDelta>().Select(d => d.Delta));
+        Assert.Equal("基于已有信息回答。", streamed);
+        Assert.DoesNotContain("Action:", streamed);
+    }
+
+    [Fact]
+    public async Task Orchestrator_Direct_CallsWeatherTool_ThenAnswers()
+    {
+        var engine = new ScriptedEngine(
+            "Action: weather(北京)",
+            "北京今天 26°C。");
+        var tools = MakeTools(new RecordingRetrieval(), weather: new FakeWeatherTool());
+        var orchestrator = new AgentOrchestrator(tools);
+
+        var events = new List<AgentEvent>();
+        await foreach (var e in orchestrator.RunAsync(new AgentRequest
+        {
+            Question = "北京天气？",
+            History = Array.Empty<ChatMessage>(),
+            Mode = AgentMode.Direct,
+            UseWeather = true
+        }, engine, CancellationToken.None))
+            events.Add(e);
+
+        Assert.Equal(2, engine.CallCount);
+        Assert.Contains(events, e => e is AgentStatus { Message: "正在查询「北京」的天气" });
+        var streamed = string.Concat(events.OfType<AgentAnswerDelta>().Select(d => d.Delta));
+        Assert.Contains("26°C", streamed);
+    }
+
+    [Fact]
+    public async Task Orchestrator_Direct_CallsIpTool_ThenAnswers()
+    {
+        var engine = new ScriptedEngine(
+            "Action: ip()",
+            "IP 归属地是美国。");
+        var tools = MakeTools(new RecordingRetrieval(), ipLookup: new FakeIpLookupTool());
+        var orchestrator = new AgentOrchestrator(tools);
+
+        var events = new List<AgentEvent>();
+        await foreach (var e in orchestrator.RunAsync(new AgentRequest
+        {
+            Question = "我的 IP 在哪里？",
+            History = Array.Empty<ChatMessage>(),
+            Mode = AgentMode.Direct,
+            UseIpLookup = true
+        }, engine, CancellationToken.None))
+            events.Add(e);
+
+        Assert.Equal(2, engine.CallCount);
+        Assert.Contains(events, e => e is AgentStatus { Message: "正在查询 IP 归属地" });
+        var streamed = string.Concat(events.OfType<AgentAnswerDelta>().Select(d => d.Delta));
+        Assert.Contains("美国", streamed);
+    }
+
+    private static ToolManager MakeTools(IRetrievalService retrieval,
+        WeatherTool? weather = null, IpLookupTool? ipLookup = null)
+    {
+        var tools = new ToolManager();
+        tools.Register(new KnowledgeSearchTool(retrieval));
+        tools.Register(new TimeTool());
+        tools.Register(weather ?? new WeatherTool());
+        tools.Register(ipLookup ?? new IpLookupTool());
+        return tools;
+    }
+
     // ---- 测试替身 ----
+
+    private sealed class FakeWeatherTool : WeatherTool
+    {
+        public override Task<string> ExecuteAsync(string arguments, CancellationToken ct = default)
+            => Task.FromResult($"天气：晴，26°C（{arguments}）");
+    }
+
+    private sealed class FakeIpLookupTool : IpLookupTool
+    {
+        public override Task<string> ExecuteAsync(string arguments, CancellationToken ct = default)
+            => Task.FromResult($"IP 归属地：美国（{arguments}）");
+    }
 
     private sealed class ScriptedEngine : IInferenceEngine
     {
         private readonly Queue<string> _scripts;
         public int CallCount { get; private set; }
+        public List<IReadOnlyList<SearchResult>> Contexts { get; } = new();
         public EngineKind Kind => EngineKind.Online;
 
         public ScriptedEngine(params string[] scripts) => _scripts = new Queue<string>(scripts);
@@ -147,6 +357,7 @@ public class AgentOrchestratorTests
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
         {
             CallCount++;
+            Contexts.Add(request.Context);
             var text = _scripts.Count > 0 ? _scripts.Dequeue() : "";
             ct.ThrowIfCancellationRequested();
             foreach (var chunk in Split(text, 7))
