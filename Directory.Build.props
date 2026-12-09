@@ -1,0 +1,14 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- 本机未装 .NET 8 运行时，允许滚动到已安装的高版本运行 -->
+    <RollForward>Major</RollForward>
+    <Company>LiuXX</Company>
+    <Product>知库 · AI 知识库桌面软件</Product>
+    <Version>1.0.0-beta</Version>
+  </PropertyGroup>
+</Project>

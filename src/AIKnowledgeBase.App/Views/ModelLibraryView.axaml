@@ -1,0 +1,134 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:AIKnowledgeBase.App.ViewModels"
+             x:Class="AIKnowledgeBase.App.Views.ModelLibraryView"
+             x:DataType="vm:ModelLibraryViewModel">
+
+    <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="28,22,28,16">
+        <!-- 概览栏 -->
+        <Border Grid.Row="0" Padding="18,14" CornerRadius="{DynamicResource RadiusMedium}"
+                Background="{DynamicResource BackgroundSurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+            <Grid ColumnDefinitions="*,Auto,Auto">
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="模型存储" FontSize="11" FontFamily="{DynamicResource FontMono}"
+                               Foreground="{DynamicResource TextMutedBrush}"/>
+                    <TextBlock Text="{Binding TotalSizeText}" FontSize="22" FontWeight="Bold"
+                               FontFamily="{DynamicResource FontMono}"
+                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,24,0">
+                    <TextBlock Text="来源" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                    <TextBlock Text="Ollama / GGUF 直连" FontSize="12"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                </StackPanel>
+                <Button Grid.Column="2" Content="刷新" VerticalAlignment="Center"
+                        Command="{Binding RefreshCommand}"
+                        Background="{DynamicResource BrandSoftBrush}"
+                        Foreground="{DynamicResource BrandBrush}" Padding="14,7"/>
+            </Grid>
+        </Border>
+
+        <!-- 直连 GGUF 源（本地侧断点续传入口） -->
+        <Border Grid.Row="1" Margin="0,12,0,0" Padding="16,13" CornerRadius="{DynamicResource RadiusMedium}"
+                Background="{DynamicResource BackgroundSurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+            <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,*,*,Auto,Auto" ColumnSpacing="10">
+                <TextBlock Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="5" Text="直连 GGUF 源 · 支持断点续传与 SHA-256 校验"
+                           FontSize="11" FontFamily="{DynamicResource FontMono}"
+                           Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,9"/>
+
+                <TextBox Grid.Row="1" Grid.Column="0" PlaceholderText="模型名称 (如 qwen2.5:7b)"
+                         Text="{Binding NewModelTag}" FontSize="12"/>
+                <TextBox Grid.Row="1" Grid.Column="1" PlaceholderText="GGUF 文件 URL"
+                         Text="{Binding NewSourceUrl}" FontSize="12"/>
+                <TextBox Grid.Row="1" Grid.Column="2" PlaceholderText="SHA-256 (可选)"
+                         Text="{Binding NewExpectedSha256}" FontSize="12"/>
+                <ComboBox Grid.Row="1" Grid.Column="3" Width="86" SelectedIndex="{Binding NewKindIndex}">
+                    <ComboBoxItem Content="生成"/>
+                    <ComboBoxItem Content="向量"/>
+                </ComboBox>
+                <Button Grid.Row="1" Grid.Column="4" Content="添加" Command="{Binding AddCandidateCommand}"
+                        Background="{DynamicResource BrandBrush}"
+                        Foreground="{DynamicResource BrandForegroundBrush}" Padding="16,6"/>
+            </Grid>
+        </Border>
+
+        <!-- 模型列表 -->
+        <ScrollViewer Grid.Row="2" Margin="0,16,0,0">
+            <ItemsControl ItemsSource="{Binding Models}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ModelItemViewModel">
+                        <Border Margin="0,0,0,10" Padding="16,13" CornerRadius="{DynamicResource RadiusMedium}"
+                                Background="{DynamicResource BackgroundElevatedBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                            <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto">
+                                <!-- 第一行：名称 + 状态 -->
+                                <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="10">
+                                    <Border Width="30" Height="30" CornerRadius="8"
+                                            Background="{DynamicResource BrandSoftBrush}">
+                                        <TextBlock Text="{Binding Kind}" FontSize="13" FontWeight="Bold"
+                                                   Foreground="{DynamicResource BrandBrush}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding DisplayName}" FontSize="14" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                        <TextBlock Text="{Binding ModelTag}" FontSize="10"
+                                                   FontFamily="{DynamicResource FontMono}"
+                                                   Foreground="{DynamicResource TextMutedBrush}"/>
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal"
+                                            VerticalAlignment="Center" Spacing="8">
+                                    <TextBlock Text="{Binding StatusText}" FontSize="11" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBlock Text="{Binding SizeText}" FontSize="11" VerticalAlignment="Center"
+                                               FontFamily="{DynamicResource FontMono}"
+                                               Foreground="{DynamicResource TextMutedBrush}"/>
+
+                                    <Button Content="下载" IsVisible="{Binding IsCandidate}"
+                                            IsEnabled="{Binding !IsBusy}"
+                                            Command="{Binding $parent[UserControl].((vm:ModelLibraryViewModel)DataContext).DownloadCommand}"
+                                            CommandParameter="{Binding}"
+                                            Background="{DynamicResource BrandBrush}"
+                                            Foreground="{DynamicResource BrandForegroundBrush}" Padding="14,6"/>
+                                    <Button Content="续传" IsVisible="{Binding !IsCandidate}"
+                                            IsEnabled="{Binding !IsBusy}"
+                                            Command="{Binding $parent[UserControl].((vm:ModelLibraryViewModel)DataContext).DownloadCommand}"
+                                            CommandParameter="{Binding}"
+                                            Background="{DynamicResource BrandBrush}"
+                                            Foreground="{DynamicResource BrandForegroundBrush}" Padding="14,6"/>
+                                    <Button Content="取消" IsVisible="{Binding IsBusy}"
+                                            Command="{Binding $parent[UserControl].((vm:ModelLibraryViewModel)DataContext).CancelCommand}"
+                                            CommandParameter="{Binding}"
+                                            Background="{DynamicResource AccentSoftBrush}"
+                                            Foreground="{DynamicResource AccentBrush}" Padding="14,6"/>
+                                    <Button Content="删除" IsVisible="{Binding !IsCandidate}"
+                                            IsEnabled="{Binding !IsBusy}"
+                                            Command="{Binding $parent[UserControl].((vm:ModelLibraryViewModel)DataContext).DeleteCommand}"
+                                            CommandParameter="{Binding}"
+                                            Background="Transparent"
+                                            Foreground="{DynamicResource DangerBrush}" Padding="14,6"/>
+                                </StackPanel>
+
+                                <!-- 第二行：进度条 -->
+                                <ProgressBar Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
+                                             Height="5" Margin="0,11,0,0" Maximum="100"
+                                             Value="{Binding Percent}"
+                                             IsVisible="{Binding IsBusy}"
+                                             Foreground="{DynamicResource BrandBrush}"
+                                             Background="{DynamicResource BorderBrush}"/>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+
+        <!-- 状态消息 -->
+        <TextBlock Grid.Row="3" Text="{Binding Message}" FontSize="11" Margin="0,10,0,0"
+                   Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap"/>
+    </Grid>
+</UserControl>

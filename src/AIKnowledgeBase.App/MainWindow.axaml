@@ -1,0 +1,95 @@
+<suki:SukiWindow xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:AIKnowledgeBase.App.ViewModels"
+        xmlns:views="using:AIKnowledgeBase.App.Views"
+        xmlns:suki="using:SukiUI"
+        x:Class="AIKnowledgeBase.App.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="知库 · AI 知识库"
+        Width="800" Height="600"
+        MinWidth="400" MinHeight="300"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource BackgroundBaseBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}">
+
+    <Window.DataTemplates>
+        <DataTemplate DataType="vm:KnowledgeBaseViewModel">
+            <views:KnowledgeBaseView/>
+        </DataTemplate>
+        <DataTemplate DataType="vm:DocumentLibraryViewModel">
+            <views:DocumentLibraryView/>
+        </DataTemplate>
+        <DataTemplate DataType="vm:PlaceholderViewModel">
+            <views:PlaceholderView/>
+        </DataTemplate>
+        <DataTemplate DataType="vm:ModelLibraryViewModel">
+            <views:ModelLibraryView/>
+        </DataTemplate>
+        <DataTemplate DataType="vm:ChatViewModel">
+            <views:ChatView/>
+        </DataTemplate>
+        <DataTemplate DataType="vm:SettingsViewModel">
+            <views:SettingsView/>
+        </DataTemplate>
+    </Window.DataTemplates>
+
+    <Grid ColumnDefinitions="224,*">
+        <!-- 侧边栏 -->
+        <Border Grid.Column="0"
+                Background="{DynamicResource BackgroundSidebarBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="0,0,1,0">
+            <DockPanel LastChildFill="False">
+                <StackPanel DockPanel.Dock="Top" Margin="0,22,0,14">
+                    <StackPanel Orientation="Horizontal" Margin="24,0,0,26" Spacing="11">
+                        <Border Width="34" Height="34" CornerRadius="9"
+                                Background="{DynamicResource BrandBrush}">
+                            <TextBlock Text="知" FontSize="19" FontWeight="Bold"
+                                       Foreground="{DynamicResource BrandForegroundBrush}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="知库" FontSize="17" FontWeight="Bold"
+                                       FontFamily="{DynamicResource FontDisplay}"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            <TextBlock Text="LOCAL KNOWLEDGE" FontSize="9" Opacity="0.6"
+                                       FontFamily="{DynamicResource FontMono}"
+                                       Foreground="{DynamicResource TextMutedBrush}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <Button Content="知识库" Classes="nav" Margin="12,0,12,3" HorizontalAlignment="Stretch"
+                            Command="{Binding NavigateCommand}" CommandParameter="知识库"/>
+                    <Button Content="文档" Classes="nav" Margin="12,0,12,3" HorizontalAlignment="Stretch"
+                            Command="{Binding NavigateCommand}" CommandParameter="文档"/>
+                    <Button Content="对话问答" Classes="nav" Margin="12,0,12,3" HorizontalAlignment="Stretch"
+                            Command="{Binding NavigateCommand}" CommandParameter="对话问答"/>
+                    <Button Content="模型库" Classes="nav" Margin="12,0,12,3" HorizontalAlignment="Stretch"
+                            Command="{Binding NavigateCommand}" CommandParameter="模型库"/>
+                    <Button Content="设置" Classes="nav" Margin="12,0,12,3" HorizontalAlignment="Stretch"
+                            Command="{Binding NavigateCommand}" CommandParameter="设置"/>
+                </StackPanel>
+
+                <TextBlock DockPanel.Dock="Bottom" Text="{Binding VersionText}"
+                           Margin="24,0,0,18" FontSize="10" FontFamily="{DynamicResource FontMono}"
+                           Foreground="{DynamicResource TextMutedBrush}"/>
+            </DockPanel>
+        </Border>
+
+        <!-- 主区 -->
+        <Grid Grid.Column="1" RowDefinitions="60,*">
+            <Border Grid.Row="0" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
+                    Background="{DynamicResource BackgroundSurfaceBrush}">
+                <Grid ColumnDefinitions="*,Auto" Margin="28,0">
+                    <TextBlock Grid.Column="0" Text="{Binding PageTitle}" VerticalAlignment="Center"
+                               FontFamily="{DynamicResource FontDisplay}" FontSize="16" FontWeight="Bold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    <TextBlock Grid.Column="1" Text="知库 / 本地优先的知识管理"
+                               VerticalAlignment="Center" FontFamily="{DynamicResource FontMono}" FontSize="10"
+                               Foreground="{DynamicResource TextMutedBrush}"/>
+                </Grid>
+            </Border>
+            <ContentControl Grid.Row="1" Content="{Binding CurrentPage}"/>
+        </Grid>
+    </Grid>
+</suki:SukiWindow>

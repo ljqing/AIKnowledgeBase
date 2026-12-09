@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>AIKnowledgeBase.Core</RootNamespace>
+    <AssemblyName>AIKnowledgeBase.Core</AssemblyName>
+  </PropertyGroup>
+
+</Project>

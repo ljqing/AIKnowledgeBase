@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>AIKnowledgeBase.App</RootNamespace>
+    <AssemblyName>AIKnowledgeBase</AssemblyName>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <ApplicationIcon />
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.1.6" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.1.6" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.6" />
+    <PackageReference Include="SukiUI" Version="7.0.1" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="11.0.0" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AIKnowledgeBase.Core\AIKnowledgeBase.Core.csproj" />
+    <ProjectReference Include="..\AIKnowledgeBase.Infrastructure\AIKnowledgeBase.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" Exclude="Assets\tessdata\**" />
+    <!-- OCR 语言包需以独立文件落在输出目录供 Tesseract 原生库读取 -->
+    <None Include="Assets\tessdata\*.traineddata" CopyToOutputDirectory="PreserveNewest">
+      <Link>tessdata\%(Filename)%(Extension)</Link>
+    </None>
+    <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

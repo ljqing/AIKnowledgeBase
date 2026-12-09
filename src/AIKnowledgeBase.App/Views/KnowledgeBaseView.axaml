@@ -1,0 +1,80 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:AIKnowledgeBase.App.ViewModels"
+             x:Class="AIKnowledgeBase.App.Views.KnowledgeBaseView"
+             x:DataType="vm:KnowledgeBaseViewModel">
+
+    <Grid RowDefinitions="Auto,*,Auto" Margin="18,16,18,14">
+
+        <!-- 新建知识库 -->
+        <Border Grid.Row="0" Padding="14,12" CornerRadius="{DynamicResource RadiusSmall}"
+                Background="{DynamicResource BackgroundSurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+            <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
+                <TextBox Grid.Row="0" Text="{Binding NewKnowledgeBaseName}" Height="32" FontSize="12"
+                         PlaceholderText="知识库名称" Padding="10,0" VerticalContentAlignment="Center"/>
+                <TextBox Grid.Row="1" Text="{Binding NewKnowledgeBaseDescription}" Height="30" FontSize="11"
+                         PlaceholderText="描述（可选）" Padding="10,0" VerticalContentAlignment="Center"/>
+                <Button Grid.Row="2" Content="＋ 新建知识库" Command="{Binding CreateKnowledgeBaseCommand}"
+                        HorizontalAlignment="Right" Padding="12,5" FontSize="11"
+                        Background="{DynamicResource BrandBrush}"
+                        Foreground="{DynamicResource BrandForegroundBrush}"/>
+            </Grid>
+        </Border>
+
+        <!-- 知识库卡片 -->
+        <ScrollViewer Grid.Row="1" Margin="0,14,0,0" VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding KnowledgeBases}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="vm:KnowledgeBaseItemViewModel">
+                        <Border MaxWidth="320" MinWidth="0" Height="158" Margin="0,0,14,14" Padding="16,14"
+                                HorizontalAlignment="Stretch"
+                                CornerRadius="{DynamicResource RadiusMedium}"
+                                Background="{DynamicResource BackgroundSurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                            <Grid RowDefinitions="Auto,Auto,*,Auto">
+                                <TextBlock Grid.Row="0" Text="{Binding Name}" FontSize="15" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Grid.Row="1" Text="{Binding Description}" FontSize="11" Margin="0,5,0,0"
+                                           Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap"
+                                           MaxLines="2"/>
+                                <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding DocumentCount, StringFormat='{}{0} 个文档'}"
+                                               FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBlock Text="{Binding CreatedText}" FontSize="11"
+                                               Foreground="{DynamicResource TextMutedBrush}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8">
+                                    <Button Content="管理文档" Command="{Binding OpenDocumentsCommand}"
+                                            Padding="12,6" FontSize="11"
+                                            Background="{DynamicResource BrandBrush}"
+                                            Foreground="{DynamicResource BrandForegroundBrush}"/>
+                                    <Button Content="删除" Command="{Binding DeleteCommand}"
+                                            Padding="12,6" FontSize="11" Background="Transparent"
+                                            Foreground="{DynamicResource DangerBrush}"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+
+        <!-- 状态栏 -->
+        <Border Grid.Row="2" Padding="10,8" CornerRadius="{DynamicResource RadiusSmall}"
+                Background="{DynamicResource BackgroundSurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="{Binding Message}" FontSize="11" TextWrapping="Wrap"
+                           VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <ProgressBar Grid.Column="1" IsIndeterminate="True" Width="80" IsVisible="{Binding IsBusy}"/>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

@@ -1,0 +1,85 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:AIKnowledgeBase.App.ViewModels"
+             x:Class="AIKnowledgeBase.App.Views.DocumentLibraryView"
+             x:DataType="vm:DocumentLibraryViewModel">
+
+    <Grid RowDefinitions="Auto,*,Auto" Margin="18,16,18,14">
+
+        <!-- 顶部：知识库选择 + 导入 -->
+        <Border Grid.Row="0" Padding="12,10" CornerRadius="{DynamicResource RadiusSmall}"
+                Background="{DynamicResource BackgroundSurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+            <Grid ColumnDefinitions="Auto,110,Auto,Auto" ColumnSpacing="6" VerticalAlignment="Center">
+                <TextBlock Grid.Column="0" Text="库" FontSize="11"
+                           VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <ComboBox Grid.Column="1" ItemsSource="{Binding KnowledgeBases}"
+                          SelectedItem="{Binding SelectedKnowledgeBase, Mode=TwoWay}"
+                          Width="110" Height="32" HorizontalAlignment="Left">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate DataType="vm:KnowledgeBaseItemViewModel">
+                            <TextBlock Text="{Binding Name}" FontSize="12"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <Button Grid.Column="2" Content="刷新" Command="{Binding RefreshCommand}"
+                        Padding="6,5" FontSize="10" Background="Transparent"
+                        Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <Button Grid.Column="3" Content="＋ 导入" x:Name="ImportButton"
+                        Padding="8,5" FontSize="10"
+                        Background="{DynamicResource BrandBrush}"
+                        Foreground="{DynamicResource BrandForegroundBrush}"/>
+            </Grid>
+        </Border>
+
+        <!-- 文档列表 -->
+        <ScrollViewer Grid.Row="1" Margin="0,12,0,0" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl ItemsSource="{Binding Documents}" HorizontalAlignment="Stretch">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="vm:DocumentItemViewModel">
+                        <Border CornerRadius="{DynamicResource RadiusSmall}" Padding="14,12" Margin="0,0,0,8"
+                                HorizontalAlignment="Stretch"
+                                Background="{DynamicResource BackgroundSurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                            <Grid RowDefinitions="Auto,Auto,Auto">
+                                <TextBlock Grid.Row="0" Text="{Binding FileName}" FontSize="13"
+                                           FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"
+                                           TextTrimming="CharacterEllipsis"/>
+                                <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="12" Margin="0,5,0,0">
+                                    <TextBlock Text="{Binding StatusText}" FontSize="10"
+                                               Foreground="{Binding StatusForeground}"/>
+                                    <TextBlock Text="{Binding DetailText}" FontSize="10"
+                                               Foreground="{DynamicResource TextMutedBrush}"
+                                               TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                                <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
+                                    <Button Content="重建索引" Command="{Binding ReindexCommand}"
+                                            IsVisible="{Binding CanReindex}"
+                                            Padding="10,5" FontSize="10" Background="Transparent"
+                                            Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <Button Content="删除" Command="{Binding DeleteCommand}"
+                                            Padding="10,5" FontSize="10" Background="Transparent"
+                                            Foreground="{DynamicResource DangerBrush}"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+
+        <!-- 状态栏 -->
+        <Border Grid.Row="2" Margin="0,12,0,0" Padding="10,8"
+                CornerRadius="{DynamicResource RadiusSmall}"
+                Background="{DynamicResource BackgroundSurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="{Binding Message}" FontSize="11" VerticalAlignment="Center"
+                           TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <ProgressBar Grid.Column="1" IsIndeterminate="True" Width="80" IsVisible="{Binding IsBusy}"/>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AIKnowledgeBase.Core/AIKnowledgeBase.Core.csproj" />
+    <Project Path="src/AIKnowledgeBase.Infrastructure/AIKnowledgeBase.Infrastructure.csproj" />
+    <Project Path="src/AIKnowledgeBase.App/AIKnowledgeBase.App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AIKnowledgeBase.Tests/AIKnowledgeBase.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,59 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <Styles.Resources>
+    <!-- 背景 -->
+    <SolidColorBrush x:Key="BackgroundBaseBrush" Color="#141B19"/>
+    <SolidColorBrush x:Key="BackgroundSurfaceBrush" Color="#1C2522"/>
+    <SolidColorBrush x:Key="BackgroundElevatedBrush" Color="#24302B"/>
+    <SolidColorBrush x:Key="BackgroundSidebarBrush" Color="#101715"/>
+
+    <!-- 文字 -->
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#E8EDE9"/>
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#A8B5AE"/>
+    <SolidColorBrush x:Key="TextMutedBrush" Color="#71807A"/>
+
+    <!-- 描边 -->
+    <SolidColorBrush x:Key="BorderBrush" Color="#2E3B35"/>
+    <SolidColorBrush x:Key="BorderStrongBrush" Color="#3E4E47"/>
+
+    <!-- 品牌 / 强调 -->
+    <SolidColorBrush x:Key="BrandBrush" Color="#7FB79C"/>
+    <SolidColorBrush x:Key="BrandSoftBrush" Color="#23372E"/>
+    <SolidColorBrush x:Key="BrandForegroundBrush" Color="#12221B"/>
+    <SolidColorBrush x:Key="AccentBrush" Color="#D99158"/>
+    <SolidColorBrush x:Key="AccentSoftBrush" Color="#3A2E24"/>
+
+    <!-- 状态 -->
+    <SolidColorBrush x:Key="SuccessBrush" Color="#6FB894"/>
+    <SolidColorBrush x:Key="WarningBrush" Color="#D4A64A"/>
+    <SolidColorBrush x:Key="DangerBrush" Color="#D97B6E"/>
+
+    <!-- 字体 -->
+    <FontFamily x:Key="FontDisplay">Noto Serif SC, Songti SC, STSong, SimSun, Georgia</FontFamily>
+    <FontFamily x:Key="FontBody">PingFang SC, Microsoft YaHei, Segoe UI, sans-serif</FontFamily>
+    <FontFamily x:Key="FontMono">JetBrains Mono, Consolas, monospace</FontFamily>
+
+    <!-- 圆角 -->
+    <CornerRadius x:Key="RadiusSmall">6</CornerRadius>
+    <CornerRadius x:Key="RadiusMedium">10</CornerRadius>
+    <CornerRadius x:Key="RadiusLarge">14</CornerRadius>
+  </Styles.Resources>
+
+  <!-- 侧栏导航按钮 -->
+  <Style Selector="Button.nav">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="HorizontalContentAlignment" Value="Left"/>
+    <Setter Property="Padding" Value="12,9"/>
+    <Setter Property="CornerRadius" Value="6"/>
+    <Setter Property="FontFamily" Value="{DynamicResource FontBody}"/>
+    <Setter Property="FontSize" Value="13"/>
+  </Style>
+  <Style Selector="Button.nav:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource BackgroundSurfaceBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+  </Style>
+
+</Styles>

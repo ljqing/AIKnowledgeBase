@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>AIKnowledgeBase.Infrastructure</RootNamespace>
+    <AssemblyName>AIKnowledgeBase.Infrastructure</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AIKnowledgeBase.Core\AIKnowledgeBase.Core.csproj" />
+  </ItemGroup>
+
+  <!-- sqlite-vec v0.1.9 loadable 扩展：随包分发，运行时按 RID 定位并加载 -->
+  <ItemGroup>
+    <None Remove="runtimes\**\*" />
+    <Content Include="runtimes\**\*">
+      <Link>runtimes\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.0" />
+    <PackageReference Include="PdfPig.Rendering.Skia" Version="0.1.16.8" />
+    <PackageReference Include="Serilog" Version="4.0.0" />
+    <!-- 文档解析：纯 .NET 实现，跨平台无原生依赖 -->
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+    <PackageReference Include="DocumentFormat.OpenXml" Version="3.0.1" />
+    <PackageReference Include="Markdig" Version="0.37.0" />
+    <PackageReference Include="Tesseract" Version="5.2.0" />
+  </ItemGroup>
+
+</Project>

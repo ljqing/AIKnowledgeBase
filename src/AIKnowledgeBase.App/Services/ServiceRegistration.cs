@@ -1,0 +1,121 @@
+namespace AIKnowledgeBase.App.Services;
+
+using AIKnowledgeBase.App.ViewModels;
+using AIKnowledgeBase.Core.Abstractions;
+using AIKnowledgeBase.Core.Models;
+using AIKnowledgeBase.Infrastructure.AI;
+using AIKnowledgeBase.Infrastructure.Memory;
+using AIKnowledgeBase.Infrastructure.OCR;
+using AIKnowledgeBase.Infrastructure.Parsing;
+using AIKnowledgeBase.Infrastructure.Persistence;
+using AIKnowledgeBase.Infrastructure.Security;
+using Microsoft.Extensions.DependencyInjection;
+
+/// <summary>应用服务组装：把 Core 接口绑定到 Infrastructure 实现。</summary>
+public static class ServiceRegistration
+{
+    public static IServiceProvider Build(AppConfig config)
+    {
+        var services = new ServiceCollection();
+
+        services.AddSingleton(config);
+        services.AddSingleton<AppDbContext>(_ => new AppDbContext(config.DatabasePath, config.VectorExtensionPath));
+        services.AddSingleton<IChatStore, SqliteChatStore>();
+
+        // 下载器链路：共享一个 OllamaClient（含 BaseAddress），其余按职责拆分
+        services.AddSingleton(_ =>
+        {
+            var http = new HttpClient { BaseAddress = new Uri(NormalizeBaseUrl(config.OllamaBaseUrl)) };
+            return new OllamaClient(http);
+        });
+        services.AddSingleton<RangeDownloadClient>(sp =>
+        {
+            var http = new HttpClient { BaseAddress = new Uri(NormalizeBaseUrl(config.OllamaBaseUrl)) };
+            return new RangeDownloadClient(http);
+        });
+        services.AddSingleton<IModelDownloadStore, SqliteModelDownloadStore>();
+        services.AddSingleton<OllamaModelDownloader>();
+        services.AddSingleton<ResumableModelDownloader>(sp => new ResumableModelDownloader(
+            sp.GetRequiredService<RangeDownloadClient>(),
+            sp.GetRequiredService<OllamaClient>(),
+            sp.GetRequiredService<OllamaModelDownloader>(),
+            sp.GetRequiredService<IModelDownloadStore>(),
+            config.ModelsDirectory));
+        services.AddSingleton<IModelDownloader>(sp => sp.GetRequiredService<ResumableModelDownloader>());
+
+        // 在线 API 配置链路
+        var dataDir = Path.GetDirectoryName(config.DatabasePath) ?? AppContext.BaseDirectory;
+        services.AddSingleton<ICredentialStore>(_ => new CredentialStore(dataDir));
+        services.AddSingleton<IProviderConfigStore, SqliteProviderConfigStore>();
+        services.AddSingleton<OnlineApiService>();
+
+        // OCR：默认 Tesseract（原生库开箱即用），可配置禁用或替换实现
+        if (config.OcrEnabled)
+            services.AddSingleton<IOcrService>(_ => new TesseractOcrService(config.TessdataDirectory, config.OcrLanguage));
+        else
+            services.AddSingleton<IOcrService, NoOpOcrService>();
+
+        // 文档解析 / 索引 / 检索链路
+        services.AddSingleton<IDocumentParser>(sp => new CompositeDocumentParser(sp.GetService<IOcrService>()));
+        services.AddSingleton<ITextChunker, TextChunker>();
+        services.AddSingleton<IDocumentStore, SqliteDocumentStore>();
+        // 本地向量数据库：sqlite-vec vec0 索引，扩展缺失时自动降级纯托管扫描
+        services.AddSingleton<IVectorStore>(sp => new SqliteVecVectorStore(
+            sp.GetRequiredService<AppDbContext>(), config.VectorDimensions));
+        // Embedding 默认走本地 Ollama（数据不出本地）；模型未安装时索引服务自动降级关键词检索
+        services.AddSingleton<IEmbeddingProvider>(sp => new OllamaEmbeddingProvider(
+            sp.GetRequiredService<OllamaClient>(), config.LocalEmbeddingModel));
+        // 查询扩展器（MQE/HyDE）：注入在线推理引擎，失败时自动降级原查询
+        services.AddSingleton<QueryExpander>(sp => new QueryExpander(
+            sp.GetService<IInferenceEngine>()));
+        services.AddSingleton<IRetrievalService>(sp => new RetrievalService(
+            sp.GetRequiredService<IVectorStore>(),
+            sp.GetRequiredService<IDocumentStore>(),
+            sp.GetRequiredService<IEmbeddingProvider>(),
+            config.TopK,
+            sp.GetService<QueryExpander>()));
+        services.AddSingleton<IndexingService>(sp => new IndexingService(
+            sp.GetRequiredService<IDocumentParser>(),
+            sp.GetRequiredService<ITextChunker>(),
+            sp.GetRequiredService<IDocumentStore>(),
+            sp.GetRequiredService<IVectorStore>(),
+            sp.GetRequiredService<IEmbeddingProvider>(),
+            new ChunkOptions { MaxTokens = config.ChunkTokens, OverlapTokens = config.OverlapTokens }));
+
+        // 推理引擎：本地 Ollama + 在线 API，对话页按选择调用
+        services.AddSingleton<OllamaInferenceEngine>(sp => new OllamaInferenceEngine(
+            sp.GetRequiredService<OllamaClient>(), config.LocalChatModel));
+        services.AddSingleton<OnlineInferenceEngine>();
+        services.AddSingleton<IInferenceEngine>(sp => sp.GetRequiredService<OnlineInferenceEngine>());
+
+        // 分层记忆系统（工作/情景/语义/感知），全部落在同一个 SQLite
+        services.AddSingleton<SqliteMemoryStore>();
+        services.AddSingleton<IMemoryManager>(sp => new MemoryManager(
+            sp.GetRequiredService<SqliteMemoryStore>(),
+            new MemoryConfig
+            {
+                WorkingMemoryCapacity = config.WorkingMemoryCapacity,
+                WorkingMemoryTtlMinutes = config.WorkingMemoryTtlMinutes,
+                AutoRecord = config.MemoryAutoRecord
+            }));
+        services.AddSingleton<MemoryTool>();
+
+        // Agent 多轮编排（ReAct / Plan-and-Solve），复用已注册的检索与记忆
+        services.AddSingleton<IAgentOrchestrator>(sp => new AgentOrchestrator(
+            sp.GetRequiredService<IRetrievalService>(),
+            sp.GetRequiredService<IMemoryManager>()));
+
+        // ViewModel
+        services.AddSingleton<KnowledgeBaseViewModel>();
+        services.AddSingleton<DocumentLibraryViewModel>();
+        services.AddSingleton<ModelLibraryViewModel>();
+        services.AddSingleton<SettingsViewModel>();
+        services.AddSingleton<ChatViewModel>();
+        services.AddSingleton<MainWindowViewModel>();
+
+        return services.BuildServiceProvider();
+    }
+
+    private static string NormalizeBaseUrl(string url)
+        => url.EndsWith('/') ? url : url + "/";
+}
