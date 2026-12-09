@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using AIKnowledgeBase.Core.Abstractions;
 using AIKnowledgeBase.Core.Models;
+using AIKnowledgeBase.Core;
 
 /// <summary>
 /// 在线 Embedding：走 OpenAI 兼容 POST {BaseUrl}/embeddings。
@@ -30,7 +31,7 @@ public sealed class OnlineEmbeddingProvider : IEmbeddingProvider
 
         var (config, apiKey) = await _api.LoadDefaultAsync(ct);
         if (config is null || string.IsNullOrWhiteSpace(config.BaseUrl))
-            throw new InvalidOperationException("尚未配置在线 API");
+            throw new InvalidOperationException(Texts.Get("onlineembedding.0218"));
 
         var payload = JsonSerializer.Serialize(new { model = config.DefaultModel, input = list });
         using var req = new HttpRequestMessage(HttpMethod.Post, TrimEnd(config.BaseUrl) + "/embeddings")
@@ -44,13 +45,13 @@ public sealed class OnlineEmbeddingProvider : IEmbeddingProvider
         if (!resp.IsSuccessStatusCode)
         {
             var body = await resp.Content.ReadAsStringAsync(ct);
-            throw new HttpRequestException($"Embedding API 返回 {(int)resp.StatusCode}：{Truncate(body)}");
+            throw new HttpRequestException(Texts.Format("onlineembedding.0219", (int)resp.StatusCode, Truncate(body)));
         }
 
         await using var stream = await resp.Content.ReadAsStreamAsync(ct);
         using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
         if (!doc.RootElement.TryGetProperty("data", out var arr) || arr.ValueKind != JsonValueKind.Array)
-            throw new InvalidOperationException("Embedding API 未返回 data");
+            throw new InvalidOperationException(Texts.Get("onlineembedding.0220"));
 
         // OpenAI 按 index 返回，需还原顺序
         var result = new Dictionary<int, float[]>();

@@ -7,6 +7,7 @@ using System.Text.Json;
 using AIKnowledgeBase.Core.Abstractions;
 using AIKnowledgeBase.Core.Models;
 using AIKnowledgeBase.Infrastructure.Security;
+using AIKnowledgeBase.Core;
 
 /// <summary>在线 API 配置服务：Provider 配置落库、API Key 走系统凭据存储、连通性测试。</summary>
 public sealed class OnlineApiService
@@ -56,10 +57,10 @@ public sealed class OnlineApiService
     public async Task<(bool Ok, string Message)> TestAsync(string baseUrl, string? apiKey, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(baseUrl))
-            return (false, "请先填写 API 地址");
+            return (false, Texts.Get("onlineapi.0212"));
         if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
-            return (false, "API 地址必须是合法的 http(s) URL");
+            return (false, Texts.Get("onlineapi.0213"));
 
         try
         {
@@ -71,7 +72,7 @@ public sealed class OnlineApiService
             using var resp = await http.SendAsync(req, ct);
             var body = await resp.Content.ReadAsStringAsync(ct);
             if (resp.IsSuccessStatusCode)
-                return (true, $"连接成功（{(int)resp.StatusCode}）");
+                return (true, Texts.Format("onlineapi.0214", (int)resp.StatusCode));
 
             // 尽力解析错误体里的 message 字段
             string? detail = null;
@@ -84,15 +85,15 @@ public sealed class OnlineApiService
             }
             catch (JsonException) { /* 非 JSON 响应直接用状态码 */ }
 
-            return (false, $"连接失败（{(int)resp.StatusCode}）{(!string.IsNullOrWhiteSpace(detail) ? "：" + detail : "")}");
+            return (false, Texts.Format("onlineapi.0215", (int)resp.StatusCode, (!string.IsNullOrWhiteSpace(detail) ? "：" + detail : "")));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return (false, "连接超时（10 秒）");
+            return (false, Texts.Get("onlineapi.0216"));
         }
         catch (HttpRequestException ex)
         {
-            return (false, $"无法连接：{ex.Message}");
+            return (false, Texts.Format("onlineapi.0217", ex.Message));
         }
     }
 

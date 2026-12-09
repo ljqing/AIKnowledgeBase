@@ -4,15 +4,30 @@ using System.Text;
 using System.Text.Json;
 using AIKnowledgeBase.Core.Abstractions;
 using AIKnowledgeBase.Core.Models;
+using AIKnowledgeBase.Core;
 
 /// <summary>
 /// 记忆工具（教程 MemoryTool 的 C# 版本）：供 Agent 以 add/search/forget/consolidate
 /// 四种动作操作记忆，返回人类可读的 Observation 文本。
 /// </summary>
-public sealed class MemoryTool
+public sealed class MemoryTool : IAgentTool
 {
     private readonly IMemoryManager _manager;
     public MemoryTool(IMemoryManager manager) => _manager = manager;
+
+    public string Name => "memory";
+
+    public string PromptLine(bool direct) =>
+        Texts.Get("memory.0240") +
+        Texts.Get("memory.0241");
+
+    public bool IsEnabled(AgentRequest request) => request.UseMemory;
+
+    public string StatusText(string input) => Texts.Get("memory.0242");
+
+    async Task<ToolExecutionResult> IAgentTool.ExecuteAsync(
+        string input, AgentRequest request, CancellationToken ct)
+        => new() { Observation = await ExecuteCombinedAsync(input, ct) };
 
     /// <summary>从 {"action":"search", ...} 形式的完整 JSON 中分发（Agent 的 memory 动作入口）。</summary>
     public async Task<string> ExecuteCombinedAsync(string json, CancellationToken ct = default)
@@ -26,7 +41,7 @@ public sealed class MemoryTool
         }
         catch (Exception ex)
         {
-            return $"❌ 记忆操作失败：{ex.Message}";
+            return Texts.Format("memory.0243", ex.Message);
         }
     }
 
@@ -42,12 +57,12 @@ public sealed class MemoryTool
                 "search" => await SearchAsync(root, ct),
                 "forget" => await ForgetAsync(root, ct),
                 "consolidate" => await ConsolidateAsync(root, ct),
-                _ => $"❌ 未知的记忆操作：{action}（支持 add/search/forget/consolidate）"
+                _ => Texts.Format("memory.0244", action)
             };
         }
         catch (Exception ex)
         {
-            return $"❌ 记忆操作失败：{ex.Message}";
+            return Texts.Format("memory.0245", ex.Message);
         }
     }
 
@@ -72,7 +87,7 @@ public sealed class MemoryTool
     private async Task<string> AddAsync(JsonElement root, CancellationToken ct)
     {
         var content = GetStr(root, "content");
-        if (string.IsNullOrWhiteSpace(content)) return "❌ 添加记忆需要 content 参数";
+        if (string.IsNullOrWhiteSpace(content)) return Texts.Get("memory.0246");
         var kind = ParseKind(GetStr(root, "memoryType"));
         var id = await _manager.AddAsync(new MemoryItem
         {
@@ -81,13 +96,13 @@ public sealed class MemoryTool
             Importance = Math.Clamp(GetNum(root, "importance", 0.5), 0, 1),
             KnowledgeType = NullIfEmpty(GetStr(root, "knowledgeType"))
         }, ct);
-        return $"✅ 记忆已添加（{kind}，ID: {id.ToString()[..8]}...）";
+        return Texts.Format("memory.0247", kind, id.ToString()[..8]);
     }
 
     private async Task<string> SearchAsync(JsonElement root, CancellationToken ct)
     {
         var query = GetStr(root, "query");
-        if (string.IsNullOrWhiteSpace(query)) return "❌ 搜索记忆需要 query 参数";
+        if (string.IsNullOrWhiteSpace(query)) return Texts.Get("memory.0248");
 
         IReadOnlyList<MemoryKind>? kinds = null;
         if (root.TryGetProperty("memoryType", out var single) && single.ValueKind == JsonValueKind.String)
@@ -103,14 +118,14 @@ public sealed class MemoryTool
             MinImportance = GetNum(root, "minImportance", 0.1)
         }, ct);
 
-        if (hits.Count == 0) return $"🔍 未找到与「{query}」相关的记忆";
+        if (hits.Count == 0) return Texts.Format("memory.0249", query);
         var sb = new StringBuilder();
-        sb.AppendLine($"🔍 找到 {hits.Count} 条相关记忆：");
+        sb.AppendLine(Texts.Format("memory.0250", hits.Count));
         for (var i = 0; i < hits.Count; i++)
         {
             var h = hits[i];
             var preview = h.Item.Content.Length > 80 ? h.Item.Content[..80] + "..." : h.Item.Content;
-            sb.AppendLine($"{i + 1}. [{KindLabel(h.Item.Kind)}] {preview}（重要性：{h.Item.Importance:F2}，分数：{h.Score:F3}）");
+            sb.AppendLine(Texts.Format("memory.0251", i + 1, KindLabel(h.Item.Kind), preview, h.Item.Importance, h.Score));
         }
         return sb.ToString().TrimEnd();
     }
@@ -127,7 +142,7 @@ public sealed class MemoryTool
         var count = await _manager.ForgetAsync(strategy,
             threshold: GetNum(root, "threshold", 0.1),
             maxAgeDays: GetInt(root, "maxAgeDays", 30), ct: ct);
-        return $"🧹 已遗忘 {count} 条记忆（策略：{strategy}）";
+        return Texts.Format("memory.0252", count, strategy);
     }
 
     private async Task<string> ConsolidateAsync(JsonElement root, CancellationToken ct)
@@ -135,15 +150,15 @@ public sealed class MemoryTool
         var from = ParseKind(GetStr(root, "fromType"));
         var to = ParseKind(GetStr(root, "toType"));
         var count = await _manager.ConsolidateAsync(from, to, GetNum(root, "importanceThreshold", 0.7), ct);
-        return $"🔄 已整合 {count} 条记忆（{KindLabel(from)} → {KindLabel(to)}）";
+        return Texts.Format("memory.0253", count, KindLabel(from), KindLabel(to));
     }
 
     private static string? NullIfEmpty(string s) => string.IsNullOrWhiteSpace(s) ? null : s;
     private static string KindLabel(MemoryKind kind) => kind switch
     {
-        MemoryKind.Working => "工作记忆",
-        MemoryKind.Episodic => "情景记忆",
-        MemoryKind.Semantic => "语义记忆",
-        _ => "感知记忆"
+        MemoryKind.Working => Texts.Get("memory.0254"),
+        MemoryKind.Episodic => Texts.Get("memory.0255"),
+        MemoryKind.Semantic => Texts.Get("memory.0256"),
+        _ => Texts.Get("memory.0257")
     };
 }

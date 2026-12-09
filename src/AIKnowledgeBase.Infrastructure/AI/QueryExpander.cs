@@ -3,6 +3,7 @@ namespace AIKnowledgeBase.Infrastructure.AI;
 using System.Text;
 using AIKnowledgeBase.Core.Abstractions;
 using AIKnowledgeBase.Core.Models;
+using AIKnowledgeBase.Core;
 
 /// <summary>
 /// 查询扩展器：MQE（多查询扩展）与 HyDE（假设文档嵌入）。
@@ -25,9 +26,9 @@ public sealed class QueryExpander
         if (_engine is null || n <= 0) return Array.Empty<string>();
         try
         {
-            var prompt = $"原始查询：{query}\n请给出{n}个不同表述的查询，每行一个。";
+            var prompt = Texts.Format("queryexpander.0227", query, n);
             var text = await CompleteAsync(
-                "你是检索查询扩展助手。生成语义等价或互补的多样化查询。使用中文，简短，避免标点。",
+                Texts.Get("queryexpander.0228"),
                 prompt, ct);
             var lines = (text ?? "")
                 .Split('\n', StringSplitOptions.RemoveEmptyEntries)
@@ -51,8 +52,8 @@ public sealed class QueryExpander
         try
         {
             var text = await CompleteAsync(
-                "根据用户问题，先写一段可能的答案性段落，用于向量检索的查询文档（不要分析过程）。",
-                $"问题：{query}\n请直接写一段中等长度、客观、包含关键术语的段落。", ct);
+                Texts.Get("queryexpander.0229"),
+                Texts.Format("queryexpander.0230", query), ct);
             return string.IsNullOrWhiteSpace(text) ? null : text;
         }
         catch

@@ -9,6 +9,7 @@ using AIKnowledgeBase.Infrastructure.OCR;
 using AIKnowledgeBase.Infrastructure.Parsing;
 using AIKnowledgeBase.Infrastructure.Persistence;
 using AIKnowledgeBase.Infrastructure.Security;
+using AIKnowledgeBase.Infrastructure.Tools;
 using Microsoft.Extensions.DependencyInjection;
 
 /// <summary>应用服务组装：把 Core 接口绑定到 Infrastructure 实现。</summary>
@@ -100,10 +101,30 @@ public static class ServiceRegistration
             }));
         services.AddSingleton<MemoryTool>();
 
-        // Agent 多轮编排（ReAct / Plan-and-Solve），复用已注册的检索与记忆
+        // Agent 工具：时间 + 无头浏览器联网搜索 + IP 归属地 + 天气查询
+        services.AddSingleton(new TimeTool());
+        services.AddSingleton(new WebSearchTool(
+            config.ToolBrowserChannel, config.ToolSearchMaxResults));
+        services.AddSingleton(new IpLookupTool());
+        services.AddSingleton(new WeatherTool());
+
+        // 工具统一管理器：无参构造，工具由装配层逐个注册。
+        // 新增工具只需实现 IAgentTool 并在此加一行 Register，管理器与编排器都不用改。
+        services.AddSingleton<IToolManager>(sp =>
+        {
+            var tools = new ToolManager();
+            tools.Register(new KnowledgeSearchTool(sp.GetRequiredService<IRetrievalService>()));
+            tools.Register(new MemoryTool(sp.GetRequiredService<IMemoryManager>()));
+            tools.Register(sp.GetRequiredService<TimeTool>());
+            tools.Register(sp.GetRequiredService<WebSearchTool>());
+            tools.Register(sp.GetRequiredService<IpLookupTool>());
+            tools.Register(sp.GetRequiredService<WeatherTool>());
+            return tools;
+        });
+
+        // Agent 多轮编排（Direct / ReAct / Plan-and-Solve），工具全部经 IToolManager 调度
         services.AddSingleton<IAgentOrchestrator>(sp => new AgentOrchestrator(
-            sp.GetRequiredService<IRetrievalService>(),
-            sp.GetRequiredService<IMemoryManager>()));
+            sp.GetRequiredService<IToolManager>()));
 
         // ViewModel
         services.AddSingleton<KnowledgeBaseViewModel>();

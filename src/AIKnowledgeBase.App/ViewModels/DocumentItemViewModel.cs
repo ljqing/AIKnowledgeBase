@@ -4,6 +4,7 @@ using AIKnowledgeBase.Core.Models;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using AIKnowledgeBase.Core;
 
 /// <summary>文档列表项：展示文件名、处理状态、片段数与错误信息。</summary>
 public sealed partial class DocumentItemViewModel : ViewModelBase
@@ -40,12 +41,12 @@ public sealed partial class DocumentItemViewModel : ViewModelBase
         ErrorMessage = document.ErrorMessage;
         StatusText = document.Status switch
         {
-            DocumentStatus.Pending => "待处理",
-            DocumentStatus.Parsing => "解析中…",
-            DocumentStatus.Chunking => "切分中…",
-            DocumentStatus.Embedding => "向量化中…",
-            DocumentStatus.Indexed => "已索引",
-            DocumentStatus.Failed => "失败",
+            DocumentStatus.Pending => Texts.Get("documentitem.0048"),
+            DocumentStatus.Parsing => Texts.Get("documentitem.0049"),
+            DocumentStatus.Chunking => Texts.Get("documentitem.0050"),
+            DocumentStatus.Embedding => Texts.Get("documentitem.0051"),
+            DocumentStatus.Indexed => Texts.Get("documentitem.0052"),
+            DocumentStatus.Failed => Texts.Get("documentitem.0053"),
             _ => document.Status.ToString()
         };
         StatusForeground = document.Status switch
@@ -55,7 +56,7 @@ public sealed partial class DocumentItemViewModel : ViewModelBase
             _ => Brush.Parse("#B8862D")                       // WarningBrush
         };
         DetailText = document.Status == DocumentStatus.Indexed
-            ? $"{document.ChunkCount} 个片段"
+            ? Texts.Format("documentitem.0054", document.ChunkCount)
             : document.ErrorMessage ?? "";
         CanReindex = document.Status == DocumentStatus.Indexed || document.Status == DocumentStatus.Failed;
     }

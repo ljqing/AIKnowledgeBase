@@ -56,8 +56,21 @@ public sealed record AgentRequest
     public bool UseKnowledgeBase { get; init; } = true;
     /// <summary>是否向模型开放 memory 工具（检索/写入过往记忆）。</summary>
     public bool UseMemory { get; init; }
+    /// <summary>是否向模型开放 time 工具（获取当前时间）。</summary>
+    public bool UseTime { get; init; }
+    /// <summary>是否向模型开放 web_search 工具（无头浏览器联网搜索）。</summary>
+    public bool UseWebSearch { get; init; }
+    /// <summary>是否向模型开放 ip 工具（查询 IP 归属地）。</summary>
+    public bool UseIpLookup { get; init; }
+    /// <summary>是否向模型开放 weather 工具（城市/地址查天气）。</summary>
+    public bool UseWeather { get; init; }
     /// <summary>检索到的相关记忆，作为背景注入每轮 system prompt。</summary>
     public string? MemoryPrompt { get; init; }
+    /// <summary>
+    /// 调用前已完成的知识库检索结果。Direct 模式保留"输入即自动检索"的体验，
+    /// 首轮直接注入上下文并计入来源；后续仍可通过 search 工具追加检索。
+    /// </summary>
+    public IReadOnlyList<SearchResult>? PreloadedContext { get; init; }
     /// <summary>检索时是否启用 MQE / HyDE 扩展。</summary>
     public bool EnableMqe { get; init; }
     public bool EnableHyde { get; init; }
@@ -89,4 +102,6 @@ public sealed record AgentStepAdded(AgentStep Step) : AgentEvent;
 public sealed record AgentStepDelta(int StepId, string Delta) : AgentEvent;
 public sealed record AgentStepFinished(int StepId) : AgentEvent;
 public sealed record AgentStatus(string Message) : AgentEvent;
+/// <summary>Direct 模式的答案流式片段：不生成推理轨迹，直接写入回答气泡。</summary>
+public sealed record AgentAnswerDelta(string Delta) : AgentEvent;
 public sealed record AgentFinished(AgentResult Result) : AgentEvent;

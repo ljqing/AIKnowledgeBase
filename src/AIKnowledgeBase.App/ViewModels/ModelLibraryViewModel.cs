@@ -8,6 +8,7 @@ using AIKnowledgeBase.Infrastructure.AI;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using AIKnowledgeBase.Core;
 
 /// <summary>模型库页面：候选模型目录 + 下载记录，支持下载/续传/取消/删除。</summary>
 public sealed partial class ModelLibraryViewModel : ViewModelBase
@@ -36,9 +37,9 @@ public sealed partial class ModelLibraryViewModel : ViewModelBase
     /// <summary>预置候选模型；sourceUrl 为空者走 Ollama pull。</summary>
     private static readonly (string Tag, string Name, ModelKind Kind, string? Url)[] Catalog =
     {
-        ("qwen2.5:7b", "Qwen2.5 7B · 通用对话", ModelKind.Generate, null),
-        ("qwen2.5:1.5b", "Qwen2.5 1.5B · 轻量对话", ModelKind.Generate, null),
-        ("bge-m3:latest", "BGE-M3 · 向量化", ModelKind.Embedding, null),
+        ("qwen2.5:7b", Texts.Get("modellibrary.0098"), ModelKind.Generate, null),
+        ("qwen2.5:1.5b", Texts.Get("modellibrary.0099"), ModelKind.Generate, null),
+        ("bge-m3:latest", Texts.Get("modellibrary.0100"), ModelKind.Embedding, null),
     };
 
     private async Task LoadAsync()
@@ -67,7 +68,7 @@ public sealed partial class ModelLibraryViewModel : ViewModelBase
                         SourceUrl = url,
                         Status = DownloadStatus.Failed,
                         IsCandidate = true,
-                        StatusText = "未下载"
+                        StatusText = Texts.Get("modellibrary.0101")
                     });
                 }
 
@@ -76,7 +77,7 @@ public sealed partial class ModelLibraryViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            Message = $"加载模型列表失败：{ex.Message}";
+            Message = Texts.Format("modellibrary.0102", ex.Message);
         }
     }
 
@@ -88,7 +89,7 @@ public sealed partial class ModelLibraryViewModel : ViewModelBase
         item.IsCandidate = false;
         item.Status = DownloadStatus.Downloading;
         item.Percent = 0;
-        Message = $"开始下载 {item.DisplayName}";
+        Message = Texts.Format("modellibrary.0103", item.DisplayName);
 
         try
         {
@@ -118,8 +119,8 @@ public sealed partial class ModelLibraryViewModel : ViewModelBase
                 item.Percent = item.Status == DownloadStatus.Ready ? 100 : item.Percent;
                 RecalculateTotal();
                 Message = item.Status == DownloadStatus.Ready
-                    ? $"{item.DisplayName} 下载完成"
-                    : $"{item.DisplayName} 下载未成功（{item.StatusText}）";
+                    ? Texts.Format("modellibrary.0104", item.DisplayName)
+                    : Texts.Format("modellibrary.0105", item.DisplayName, item.StatusText);
             });
         }
         catch (Exception ex)
@@ -127,7 +128,7 @@ public sealed partial class ModelLibraryViewModel : ViewModelBase
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 item.Status = DownloadStatus.Failed;
-                Message = $"下载失败：{ex.Message}";
+                Message = Texts.Format("modellibrary.0106", ex.Message);
             });
         }
         finally
@@ -143,7 +144,7 @@ public sealed partial class ModelLibraryViewModel : ViewModelBase
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             item.Status = DownloadStatus.Paused;
-            Message = $"{item.DisplayName} 已暂停，下次下载可续传";
+            Message = Texts.Format("modellibrary.0107", item.DisplayName);
         });
     }
 
@@ -157,12 +158,12 @@ public sealed partial class ModelLibraryViewModel : ViewModelBase
             {
                 Models.Remove(item);
                 RecalculateTotal();
-                Message = $"已删除 {item.DisplayName}";
+                Message = Texts.Format("modellibrary.0108", item.DisplayName);
             });
         }
         catch (Exception ex)
         {
-            Message = $"删除失败：{ex.Message}";
+            Message = Texts.Format("modellibrary.0109", ex.Message);
         }
     }
 
@@ -175,7 +176,7 @@ public sealed partial class ModelLibraryViewModel : ViewModelBase
     {
         if (string.IsNullOrWhiteSpace(NewModelTag) || string.IsNullOrWhiteSpace(NewSourceUrl))
         {
-            Message = "请填写模型名称与 GGUF 下载地址";
+            Message = Texts.Get("modellibrary.0110");
             return;
         }
 
@@ -188,14 +189,14 @@ public sealed partial class ModelLibraryViewModel : ViewModelBase
             SourceUrl = NewSourceUrl.Trim(),
             ExpectedSha256 = sha,
             Status = DownloadStatus.Failed,
-            StatusText = "未下载 · 直连源",
+            StatusText = Texts.Get("modellibrary.0111"),
             IsCandidate = true
         });
 
         NewModelTag = "";
         NewSourceUrl = "";
         NewExpectedSha256 = "";
-        Message = "已添加直连源，点击「下载」开始（支持断点续传）";
+        Message = Texts.Get("modellibrary.0112");
     }
 
     private static ModelItemViewModel ToItem(DownloadedModel r) => new()
@@ -209,10 +210,10 @@ public sealed partial class ModelLibraryViewModel : ViewModelBase
         Percent = r.Status == DownloadStatus.Ready ? 100 : 0,
         StatusText = r.Status switch
         {
-            DownloadStatus.Ready => "已就绪",
-            DownloadStatus.Paused => "已暂停 · 可续传",
-            DownloadStatus.Downloading => "未完成 · 可续传",
-            _ => "下载失败 · 可重试"
+            DownloadStatus.Ready => Texts.Get("modellibrary.0113"),
+            DownloadStatus.Paused => Texts.Get("modellibrary.0114"),
+            DownloadStatus.Downloading => Texts.Get("modellibrary.0115"),
+            _ => Texts.Get("modellibrary.0116")
         }
     };
 

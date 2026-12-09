@@ -37,6 +37,20 @@ public sealed class AppConfig
     /// <summary>启用 HyDE 假设文档嵌入。</summary>
     public bool RetrievalHydeEnabled { get; set; }
 
+    // ---- Agent 工具 ----
+    /// <summary>是否向 Agent 开放 time 工具。</summary>
+    public bool ToolTimeEnabled { get; set; } = true;
+    /// <summary>是否向 Agent 开放 web_search 无头浏览器联网搜索工具。</summary>
+    public bool ToolWebSearchEnabled { get; set; } = true;
+    /// <summary>无头浏览器通道：chrome / msedge / chromium。</summary>
+    public string ToolBrowserChannel { get; init; } = "chrome";
+    /// <summary>联网搜索返回结果条数。</summary>
+    public int ToolSearchMaxResults { get; init; } = 5;
+    /// <summary>是否向 Agent 开放 ip 归属地查询工具。</summary>
+    public bool ToolIpLookupEnabled { get; set; } = true;
+    /// <summary>是否向 Agent 开放天气查询工具。</summary>
+    public bool ToolWeatherEnabled { get; set; } = true;
+
     // ---- 本地向量数据库（sqlite-vec） ----
     /// <summary>向量维度；0 表示从第一条向量自动推断。</summary>
     public int VectorDimensions { get; init; }
@@ -82,6 +96,12 @@ public sealed class AppConfig
             WorkingMemoryTtlMinutes = int.TryParse(config["memory:workingTtlMinutes"], out var wt) ? wt : 60,
             RetrievalMqeEnabled = string.Equals(config["retrieval:enableMqe"], "true", StringComparison.OrdinalIgnoreCase),
             RetrievalHydeEnabled = string.Equals(config["retrieval:enableHyde"], "true", StringComparison.OrdinalIgnoreCase),
+            ToolTimeEnabled = !string.Equals(config["tools:time"], "false", StringComparison.OrdinalIgnoreCase),
+            ToolWebSearchEnabled = !string.Equals(config["tools:webSearch"], "false", StringComparison.OrdinalIgnoreCase),
+            ToolBrowserChannel = config["tools:browserChannel"] ?? "chrome",
+            ToolSearchMaxResults = int.TryParse(config["tools:maxResults"], out var mr) ? mr : 5,
+            ToolIpLookupEnabled = !string.Equals(config["tools:ipLookup"], "false", StringComparison.OrdinalIgnoreCase),
+            ToolWeatherEnabled = !string.Equals(config["tools:weather"], "false", StringComparison.OrdinalIgnoreCase),
             VectorDimensions = int.TryParse(config["vectorStore:dimensions"], out var vd) ? vd : 0,
             VectorExtensionPath = config["vectorStore:extensionPath"] ?? ""
         };

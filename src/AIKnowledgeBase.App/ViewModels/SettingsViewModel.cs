@@ -8,6 +8,7 @@ using AIKnowledgeBase.Infrastructure.AI;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using AIKnowledgeBase.Core;
 
 /// <summary>设置页：调节在线 API 地址、密钥、默认模型，并提供连通性测试。</summary>
 public sealed partial class SettingsViewModel : ViewModelBase
@@ -28,7 +29,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [ObservableProperty] private bool isBusy;
 
     // ---- 记忆系统 ----
-    [ObservableProperty] private string memoryStats = "加载中…";
+    [ObservableProperty] private string memoryStats = Texts.Get("settings.0117");
     [ObservableProperty] private bool memoryEnabled = true;
     [ObservableProperty] private bool autoRecord = true;
     [ObservableProperty] private bool mqeEnabled;
@@ -37,7 +38,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// <summary>当前编辑的 Provider Id；新建为 Guid.Empty。</summary>
     private Guid _providerId = Guid.Empty;
 
-    public string[] ProviderTypes { get; } = { "OpenAI", "DeepSeek", "Moonshot", "通义千问", "自定义" };
+    public string[] ProviderTypes { get; } = { "OpenAI", "DeepSeek", "Moonshot", Texts.Get("settings.0118"), Texts.Get("settings.0119") };
 
     public SettingsViewModel(OnlineApiService onlineApi, IMemoryManager memory, AppConfig config)
     {
@@ -63,14 +64,14 @@ public sealed partial class SettingsViewModel : ViewModelBase
         {
             var counts = await _memory.GetCountsAsync(CancellationToken.None);
             await Dispatcher.UIThread.InvokeAsync(() => MemoryStats =
-                $"工作 {counts.GetValueOrDefault(MemoryKind.Working)} · " +
-                $"情景 {counts.GetValueOrDefault(MemoryKind.Episodic)} · " +
-                $"语义 {counts.GetValueOrDefault(MemoryKind.Semantic)} · " +
-                $"感知 {counts.GetValueOrDefault(MemoryKind.Perceptual)}");
+                Texts.Format("settings.0120", counts.GetValueOrDefault(MemoryKind.Working)) +
+                Texts.Format("settings.0121", counts.GetValueOrDefault(MemoryKind.Episodic)) +
+                Texts.Format("settings.0122", counts.GetValueOrDefault(MemoryKind.Semantic)) +
+                Texts.Format("settings.0123", counts.GetValueOrDefault(MemoryKind.Perceptual)));
         }
         catch (Exception ex)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => MemoryStats = $"读取失败：{ex.Message}");
+            await Dispatcher.UIThread.InvokeAsync(() => MemoryStats = Texts.Format("settings.0124", ex.Message));
         }
     }
 
@@ -85,9 +86,9 @@ public sealed partial class SettingsViewModel : ViewModelBase
             var a = await _memory.ConsolidateAsync(MemoryKind.Working, MemoryKind.Episodic, 0.7);
             var b = await _memory.ConsolidateAsync(MemoryKind.Episodic, MemoryKind.Semantic, 0.8);
             await LoadMemoryStatsAsync();
-            TestResult = $"记忆整合完成：工作→情景 {a} 条，情景→语义 {b} 条";
+            TestResult = Texts.Format("settings.0125", a, b);
         }
-        catch (Exception ex) { TestResult = $"整合失败：{ex.Message}"; }
+        catch (Exception ex) { TestResult = Texts.Format("settings.0126", ex.Message); }
     }
 
     [RelayCommand]
@@ -97,9 +98,9 @@ public sealed partial class SettingsViewModel : ViewModelBase
         {
             var n = await _memory.ForgetAsync(ForgetStrategy.ImportanceBased, threshold: 0.1);
             await LoadMemoryStatsAsync();
-            TestResult = $"已遗忘 {n} 条低重要性记忆";
+            TestResult = Texts.Format("settings.0127", n);
         }
-        catch (Exception ex) { TestResult = $"遗忘失败：{ex.Message}"; }
+        catch (Exception ex) { TestResult = Texts.Format("settings.0128", ex.Message); }
     }
 
     private async Task LoadAsync()
@@ -112,7 +113,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
                     HasApiKey = false;
-                    TestResult = "尚未配置在线 API，填写地址后点「保存」";
+                    TestResult = Texts.Get("settings.0129");
                 });
                 return;
             }
@@ -127,12 +128,12 @@ public sealed partial class SettingsViewModel : ViewModelBase
                 ApiKey = ""; // 不回填明文：留空表示不修改，填入新值才覆盖
                 HasApiKey = !string.IsNullOrEmpty(key);
                 IsDefault = config.IsDefault;
-                TestResult = HasApiKey ? "已加载保存的配置（密钥已隐藏存储）" : "已加载配置，未保存密钥";
+                TestResult = HasApiKey ? Texts.Get("settings.0130") : Texts.Get("settings.0131");
             });
         }
         catch (Exception ex)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => TestResult = $"加载配置失败：{ex.Message}");
+            await Dispatcher.UIThread.InvokeAsync(() => TestResult = Texts.Format("settings.0132", ex.Message));
         }
     }
 
@@ -142,7 +143,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         if (IsBusy) return;
         if (string.IsNullOrWhiteSpace(BaseUrl))
         {
-            TestResult = "请先填写 API 地址";
+            TestResult = Texts.Get("settings.0133");
             return;
         }
 
@@ -165,12 +166,12 @@ public sealed partial class SettingsViewModel : ViewModelBase
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 HasApiKey = !string.IsNullOrWhiteSpace(ApiKey);
-                TestResult = "已保存 · 密钥加密存储，配置写入本地数据库";
+                TestResult = Texts.Get("settings.0134");
             });
         }
         catch (Exception ex)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => TestResult = $"保存失败：{ex.Message}");
+            await Dispatcher.UIThread.InvokeAsync(() => TestResult = Texts.Format("settings.0135", ex.Message));
         }
         finally
         {
@@ -183,7 +184,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     {
         if (Testing) return;
         Testing = true;
-        TestResult = "正在测试连接…";
+        TestResult = Texts.Get("settings.0136");
         try
         {
             var (ok, message) = await _onlineApi.TestAsync(BaseUrl, ApiKey, CancellationToken.None);
@@ -191,7 +192,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => TestResult = $"测试异常：{ex.Message}");
+            await Dispatcher.UIThread.InvokeAsync(() => TestResult = Texts.Format("settings.0137", ex.Message));
         }
         finally
         {

@@ -1,6 +1,7 @@
 namespace AIKnowledgeBase.App.ViewModels;
 
 using AIKnowledgeBase.App.Services;
+using AIKnowledgeBase.Core;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
@@ -9,7 +10,7 @@ using CommunityToolkit.Mvvm.Messaging;
 public sealed partial class MainWindowViewModel : ViewModelBase
 {
     [ObservableProperty] private ViewModelBase currentPage;
-    [ObservableProperty] private string pageTitle = "知识库";
+    [ObservableProperty] private string pageTitle = Texts.Get("nav.knowledge");
     [ObservableProperty] private string versionText;
 
     private readonly ModelLibraryViewModel _modelLibrary;
@@ -27,7 +28,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _chat = chat;
         _documents = documents;
         _knowledgeBases = knowledgeBases;
-        VersionText = $"知库 · {config.Theme}";
+        VersionText = Texts.Format("mainwindow.version", config.Theme);
         currentPage = _knowledgeBases;
         WeakReferenceMessenger.Default.Register<OpenDocumentsMessage>(this, (_, message) =>
             _ = ShowDocumentsForAsync(message.KnowledgeBaseId));
@@ -35,7 +36,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     private async Task ShowDocumentsForAsync(Guid knowledgeBaseId)
     {
-        Navigate("文档");
+        Navigate("documents");
         await _documents.SelectKnowledgeBaseAsync(knowledgeBaseId);
     }
 
@@ -44,12 +45,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         (ViewModelBase target, string title) = page switch
         {
-            "知识库" => ((ViewModelBase)_knowledgeBases, "知识库"),
-            "文档" => ((ViewModelBase)_documents, "文档"),
-            "对话问答" => ((ViewModelBase)_chat, "对话问答"),
-            "模型库" => ((ViewModelBase)_modelLibrary, "模型库"),
-            "设置" => ((ViewModelBase)_settings, "设置"),
-            _ => ((ViewModelBase)_knowledgeBases, "知识库")
+            "knowledge" => ((ViewModelBase)_knowledgeBases, Texts.Get("nav.knowledge")),
+            "documents" => ((ViewModelBase)_documents, Texts.Get("nav.documents")),
+            "chat" => ((ViewModelBase)_chat, Texts.Get("nav.chat")),
+            "models" => ((ViewModelBase)_modelLibrary, Texts.Get("nav.models")),
+            "settings" => ((ViewModelBase)_settings, Texts.Get("nav.settings")),
+            _ => ((ViewModelBase)_knowledgeBases, Texts.Get("nav.knowledge"))
         };
         CurrentPage = target;
         PageTitle = title;

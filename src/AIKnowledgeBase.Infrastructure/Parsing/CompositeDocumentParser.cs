@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using AIKnowledgeBase.Core.Abstractions;
 using AIKnowledgeBase.Core.Models;
 using Markdig;
+using AIKnowledgeBase.Core;
 
 /// <summary>
 /// 文档解析统一入口：按扩展名分发到对应解析器。
@@ -43,7 +44,7 @@ public sealed class CompositeDocumentParser : IDocumentParser
     {
         ct.ThrowIfCancellationRequested();
         if (!File.Exists(filePath))
-            throw new FileNotFoundException("待解析文件不存在", filePath);
+            throw new FileNotFoundException(Texts.Get("compositedocument.0262"), filePath);
 
         var ext = Path.GetExtension(filePath);
         var fileName = Path.GetFileName(filePath);
@@ -71,15 +72,15 @@ public sealed class CompositeDocumentParser : IDocumentParser
     {
         if (_ocr?.IsAvailable != true)
         {
-            const string msg = "[图片未识别：OCR 引擎或语言包未就绪]";
-            return (msg, new List<SourceBlock> { new() { Text = msg, Location = "图片" } });
+            var msg = Texts.Get("compositedocument.0263");
+            return (msg, new List<SourceBlock> { new() { Text = msg, Location = Texts.Get("compositedocument.0264") } });
         }
 
         var bytes = await File.ReadAllBytesAsync(path, ct);
         var text = await _ocr.RecognizeAsync(bytes, ct);
         if (string.IsNullOrWhiteSpace(text))
-            text = "[图片 OCR 未识别出文字]";
-        var blocks = new List<SourceBlock> { new() { Text = text, Location = "图片 OCR" } };
+            text = Texts.Get("compositedocument.0265");
+        var blocks = new List<SourceBlock> { new() { Text = text, Location = Texts.Get("compositedocument.0266") } };
         return (text, blocks);
     }
 
@@ -100,7 +101,7 @@ public sealed class CompositeDocumentParser : IDocumentParser
             var t = chunk.Trim();
             if (t.Length == 0) continue;
             index++;
-            blocks.Add(new SourceBlock { Text = t, Location = $"段落 {index}" });
+            blocks.Add(new SourceBlock { Text = t, Location = Texts.Format("compositedocument.0267", index) });
         }
         return (string.Join("\n\n", blocks.Select(b => b.Text)), blocks);
     }
@@ -192,7 +193,7 @@ public sealed class CompositeDocumentParser : IDocumentParser
             var t = part.Trim();
             if (t.Length == 0) continue;
             index++;
-            blocks.Add(new SourceBlock { Text = t, Location = $"段落 {index}" });
+            blocks.Add(new SourceBlock { Text = t, Location = Texts.Format("compositedocument.0268", index) });
         }
         return (string.Join("\n\n", blocks.Select(b => b.Text)), blocks);
     }

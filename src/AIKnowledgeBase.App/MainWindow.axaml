@@ -5,12 +5,12 @@
         xmlns:suki="using:SukiUI"
         x:Class="AIKnowledgeBase.App.MainWindow"
         x:DataType="vm:MainWindowViewModel"
-        Title="知库 · AI 知识库"
+        Title="{svc:Text xaml.0001}"
         Width="800" Height="600"
         MinWidth="400" MinHeight="300"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource BackgroundBaseBrush}"
-        Foreground="{DynamicResource TextPrimaryBrush}">
+        Foreground="{DynamicResource TextPrimaryBrush}" xmlns:svc="using:AIKnowledgeBase.App.Services">
 
     <Window.DataTemplates>
         <DataTemplate DataType="vm:KnowledgeBaseViewModel">
@@ -42,14 +42,14 @@
             <DockPanel LastChildFill="False">
                 <StackPanel DockPanel.Dock="Top" Margin="0,22,0,14">
                     <StackPanel Orientation="Horizontal" Margin="24,0,0,26" Spacing="11">
-                        <Border Width="34" Height="34" CornerRadius="9"
+                        <Border Width="34" Height="34" CornerRadius="4"
                                 Background="{DynamicResource BrandBrush}">
-                            <TextBlock Text="知" FontSize="19" FontWeight="Bold"
+                            <TextBlock Text="{svc:Text xaml.0002}" FontSize="19" FontWeight="Bold"
                                        Foreground="{DynamicResource BrandForegroundBrush}"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="知库" FontSize="17" FontWeight="Bold"
+                            <TextBlock Text="{svc:Text xaml.0003}" FontSize="17" FontWeight="Bold"
                                        FontFamily="{DynamicResource FontDisplay}"
                                        Foreground="{DynamicResource TextPrimaryBrush}"/>
                             <TextBlock Text="LOCAL KNOWLEDGE" FontSize="9" Opacity="0.6"
@@ -58,16 +58,16 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <Button Content="知识库" Classes="nav" Margin="12,0,12,3" HorizontalAlignment="Stretch"
-                            Command="{Binding NavigateCommand}" CommandParameter="知识库"/>
-                    <Button Content="文档" Classes="nav" Margin="12,0,12,3" HorizontalAlignment="Stretch"
-                            Command="{Binding NavigateCommand}" CommandParameter="文档"/>
-                    <Button Content="对话问答" Classes="nav" Margin="12,0,12,3" HorizontalAlignment="Stretch"
-                            Command="{Binding NavigateCommand}" CommandParameter="对话问答"/>
-                    <Button Content="模型库" Classes="nav" Margin="12,0,12,3" HorizontalAlignment="Stretch"
-                            Command="{Binding NavigateCommand}" CommandParameter="模型库"/>
-                    <Button Content="设置" Classes="nav" Margin="12,0,12,3" HorizontalAlignment="Stretch"
-                            Command="{Binding NavigateCommand}" CommandParameter="设置"/>
+                    <Button Content="{svc:Text nav.knowledge}" Classes="nav" Margin="0,0,0,2" Height="36" HorizontalAlignment="Stretch"
+                            Command="{Binding NavigateCommand}" CommandParameter="knowledge"/>
+                    <Button Content="{svc:Text nav.documents}" Classes="nav" Margin="0,0,0,2" Height="36" HorizontalAlignment="Stretch"
+                            Command="{Binding NavigateCommand}" CommandParameter="documents"/>
+                    <Button Content="{svc:Text nav.chat}" Classes="nav" Margin="0,0,0,2" Height="36" HorizontalAlignment="Stretch"
+                            Command="{Binding NavigateCommand}" CommandParameter="chat"/>
+                    <Button Content="{svc:Text nav.models}" Classes="nav" Margin="0,0,0,2" Height="36" HorizontalAlignment="Stretch"
+                            Command="{Binding NavigateCommand}" CommandParameter="models"/>
+                    <Button Content="{svc:Text nav.settings}" Classes="nav" Margin="0,0,0,2" Height="36" HorizontalAlignment="Stretch"
+                            Command="{Binding NavigateCommand}" CommandParameter="settings"/>
                 </StackPanel>
 
                 <TextBlock DockPanel.Dock="Bottom" Text="{Binding VersionText}"
@@ -84,7 +84,7 @@
                     <TextBlock Grid.Column="0" Text="{Binding PageTitle}" VerticalAlignment="Center"
                                FontFamily="{DynamicResource FontDisplay}" FontSize="16" FontWeight="Bold"
                                Foreground="{DynamicResource TextPrimaryBrush}"/>
-                    <TextBlock Grid.Column="1" Text="知库 / 本地优先的知识管理"
+                    <TextBlock Grid.Column="1" Text="{svc:Text xaml.0009}"
                                VerticalAlignment="Center" FontFamily="{DynamicResource FontMono}" FontSize="10"
                                Foreground="{DynamicResource TextMutedBrush}"/>
                 </Grid>

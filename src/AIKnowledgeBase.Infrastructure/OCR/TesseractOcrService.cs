@@ -2,6 +2,7 @@ namespace AIKnowledgeBase.Infrastructure.OCR;
 
 using AIKnowledgeBase.Core.Abstractions;
 using Tesseract;
+using AIKnowledgeBase.Core;
 
 /// <summary>
 /// 基于 Tesseract 5 的 OCR 实现。
@@ -59,7 +60,7 @@ public sealed class TesseractOcrService : IOcrService, IDisposable
             catch (Exception ex)
             {
                 // 单张图片识别失败不应中断批量索引，记下错误并返回空串由上层降级
-                _initError = $"OCR 识别失败：{ex.Message}";
+                _initError = Texts.Format("tesseractocr.0259", ex.Message);
                 return Task.FromResult(string.Empty);
             }
         }
@@ -78,7 +79,7 @@ public sealed class TesseractOcrService : IOcrService, IDisposable
                 if (!File.Exists(trainedData))
                 {
                     _available = false;
-                    _initError = $"OCR 语言包缺失：{trainedData}";
+                    _initError = Texts.Format("tesseractocr.0260", trainedData);
                     return;
                 }
 
@@ -88,7 +89,7 @@ public sealed class TesseractOcrService : IOcrService, IDisposable
             catch (Exception ex)
             {
                 _available = false;
-                _initError = $"OCR 引擎初始化失败：{ex.Message}";
+                _initError = Texts.Format("tesseractocr.0261", ex.Message);
             }
         }
     }

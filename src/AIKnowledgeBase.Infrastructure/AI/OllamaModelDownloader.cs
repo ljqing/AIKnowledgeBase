@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using AIKnowledgeBase.Core.Abstractions;
 using AIKnowledgeBase.Core.Models;
+using AIKnowledgeBase.Core;
 
 /// <summary>
 /// 应用内模型下载器实现：委托 Ollama /api/pull，维护进度、取消与状态落库。
@@ -32,7 +33,7 @@ public sealed class OllamaModelDownloader : IModelDownloader
         if (!_active.TryAdd(tag, cts))
         {
             cts.Dispose();
-            throw new InvalidOperationException($"模型 {tag} 已在下载中");
+            throw new InvalidOperationException(Texts.Format("ollamamodeldownloader.0211", tag));
         }
 
         var record = new DownloadedModel

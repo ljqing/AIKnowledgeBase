@@ -7,6 +7,7 @@ using AIKnowledgeBase.Infrastructure.Persistence;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using AIKnowledgeBase.Core;
 
 /// <summary>
 /// 文档管理页：选择知识库 + 文档导入（批量）、状态展示、重新索引、删除。
@@ -84,7 +85,7 @@ public sealed partial class DocumentLibraryViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            Message = $"加载知识库失败：{ex.Message}";
+            Message = Texts.Format("documentlibrary.0055", ex.Message);
         }
     }
 
@@ -111,11 +112,11 @@ public sealed partial class DocumentLibraryViewModel : ViewModelBase
                         onReindex: item => _ = ReindexDocument(item),
                         onDelete: item => _ = DeleteDocument(item)));
             });
-            Message = $"共 {docs.Count} 个文档";
+            Message = Texts.Format("documentlibrary.0056", docs.Count);
         }
         catch (Exception ex)
         {
-            Message = $"加载文档失败：{ex.Message}";
+            Message = Texts.Format("documentlibrary.0057", ex.Message);
         }
     }
 
@@ -124,7 +125,7 @@ public sealed partial class DocumentLibraryViewModel : ViewModelBase
     {
         if (SelectedKnowledgeBase is null)
         {
-            Message = "请先创建或选择一个知识库";
+            Message = Texts.Get("documentlibrary.0058");
             return;
         }
         if (filePaths.Count == 0) return;
@@ -136,7 +137,7 @@ public sealed partial class DocumentLibraryViewModel : ViewModelBase
         {
             foreach (var path in filePaths)
             {
-                Message = $"正在导入 {Path.GetFileName(path)}…";
+                Message = Texts.Format("documentlibrary.0059", Path.GetFileName(path));
                 var doc = await _indexing.IndexAsync(path, SelectedKnowledgeBase.Id,
                     progress: new Progress<(DocumentStatus, string)>(p =>
                         Dispatcher.UIThread.Post(() => Message = $"{Path.GetFileName(path)}：{p.Item2}")),
@@ -148,11 +149,11 @@ public sealed partial class DocumentLibraryViewModel : ViewModelBase
 
             await LoadDocumentsAsync(SelectedKnowledgeBase.Id);
             await LoadKnowledgeBasesAsync();
-            Message = $"导入完成：成功 {success}，失败 {failed}";
+            Message = Texts.Format("documentlibrary.0060", success, failed);
         }
         catch (Exception ex)
         {
-            Message = $"导入失败：{ex.Message}";
+            Message = Texts.Format("documentlibrary.0061", ex.Message);
         }
         finally
         {
@@ -174,11 +175,11 @@ public sealed partial class DocumentLibraryViewModel : ViewModelBase
                     Dispatcher.UIThread.Post(() => Message = $"{item.FileName}：{p.Item2}")),
                 ct: CancellationToken.None);
             await LoadDocumentsAsync(doc.KnowledgeBaseId);
-            Message = $"已重新索引 {item.FileName}";
+            Message = Texts.Format("documentlibrary.0062", item.FileName);
         }
         catch (Exception ex)
         {
-            Message = $"重新索引失败：{ex.Message}";
+            Message = Texts.Format("documentlibrary.0063", ex.Message);
         }
         finally
         {
@@ -193,7 +194,7 @@ public sealed partial class DocumentLibraryViewModel : ViewModelBase
         if (_pendingDeleteDocId != item.Id)
         {
             _pendingDeleteDocId = item.Id;
-            Message = $"再次点击删除以确认删除文档「{item.FileName}」";
+            Message = Texts.Format("documentlibrary.0064", item.FileName);
             return;
         }
         _pendingDeleteDocId = Guid.Empty;
@@ -201,13 +202,13 @@ public sealed partial class DocumentLibraryViewModel : ViewModelBase
         try
         {
             await _store.DeleteDocumentAsync(item.Id, CancellationToken.None);
-            Message = $"已删除文档 {item.FileName}";
+            Message = Texts.Format("documentlibrary.0065", item.FileName);
             await LoadDocumentsAsync(item.Model.KnowledgeBaseId);
             await LoadKnowledgeBasesAsync();
         }
         catch (Exception ex)
         {
-            Message = $"删除失败：{ex.Message}";
+            Message = Texts.Format("documentlibrary.0066", ex.Message);
         }
     }
 

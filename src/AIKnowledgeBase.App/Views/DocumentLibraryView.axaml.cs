@@ -3,12 +3,13 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using AIKnowledgeBase.Core;
 
 namespace AIKnowledgeBase.App.Views;
 
 public partial class DocumentLibraryView : UserControl
 {
-    private static readonly FilePickerFileType SupportedFiles = new("文档与图片")
+    private static readonly FilePickerFileType SupportedFiles = new(Texts.Get("documentlibraryviewaxaml.0151"))
     {
         Patterns = new[]
         {
@@ -34,7 +35,7 @@ public partial class DocumentLibraryView : UserControl
 
         var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "选择要导入的文档",
+            Title = Texts.Get("documentlibraryviewaxaml.0152"),
             AllowMultiple = true,
             FileTypeFilter = new[] { SupportedFiles }
         });

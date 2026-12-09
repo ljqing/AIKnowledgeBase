@@ -8,6 +8,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using AIKnowledgeBase.Core.Abstractions;
 using AIKnowledgeBase.Core.Models;
+using AIKnowledgeBase.Core;
 
 /// <summary>
 /// 在线推理引擎：读取设置页保存的默认 Provider 配置，走 OpenAI 兼容的
@@ -33,9 +34,9 @@ public sealed class OnlineInferenceEngine : IInferenceEngine
     {
         var (config, apiKey) = await _api.LoadDefaultAsync(ct);
         if (config is null || string.IsNullOrWhiteSpace(config.BaseUrl))
-            throw new InvalidOperationException("尚未配置在线 API，请到「设置」页填写地址并保存");
+            throw new InvalidOperationException(Texts.Get("onlineinference.0221"));
         if (string.IsNullOrWhiteSpace(config.DefaultModel))
-            throw new InvalidOperationException("尚未配置默认模型，请到「设置」页填写默认模型并保存");
+            throw new InvalidOperationException(Texts.Get("onlineinference.0222"));
 
         var messages = BuildMessages(request);
         var payload = JsonSerializer.Serialize(new
@@ -57,7 +58,7 @@ public sealed class OnlineInferenceEngine : IInferenceEngine
         {
             var body = await resp.Content.ReadAsStringAsync(ct);
             throw new HttpRequestException(
-                $"在线 API 返回 {(int)resp.StatusCode}：{ExtractError(body)}");
+                Texts.Format("onlineinference.0223", (int)resp.StatusCode, ExtractError(body)));
         }
 
         await using var stream = await resp.Content.ReadAsStreamAsync(ct);
@@ -107,12 +108,12 @@ public sealed class OnlineInferenceEngine : IInferenceEngine
         if (request.Context.Count > 0)
         {
             system.AppendLine();
-            system.AppendLine("以下是从知识库检索到的参考资料，请据此回答；若资料不足以回答，请如实说明。");
+            system.AppendLine(Texts.Get("onlineinference.0224"));
             for (var i = 0; i < request.Context.Count; i++)
             {
                 var chunk = request.Context[i].Chunk;
                 var loc = string.IsNullOrWhiteSpace(chunk.SourceLocation) ? "" : $"（{chunk.SourceLocation}）";
-                system.AppendLine($"[{i + 1}] {chunk.DocumentName ?? "文档"}{loc}：{chunk.Content}");
+                system.AppendLine(Texts.Format("onlineinference.0225", i + 1, chunk.DocumentName ?? Texts.Get("common.defaultDocument"), loc, chunk.Content));
             }
         }
 
@@ -131,7 +132,7 @@ public sealed class OnlineInferenceEngine : IInferenceEngine
 
     private static string ExtractError(string body)
     {
-        if (string.IsNullOrWhiteSpace(body)) return "无错误详情";
+        if (string.IsNullOrWhiteSpace(body)) return Texts.Get("onlineinference.0226");
         try
         {
             using var doc = JsonDocument.Parse(body);

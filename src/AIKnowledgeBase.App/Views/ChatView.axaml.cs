@@ -5,13 +5,16 @@ using System.ComponentModel;
 using AIKnowledgeBase.App.ViewModels;
 using AIKnowledgeBase.Core.Models;
 using Avalonia;
+using Avalonia.Animation;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using AIKnowledgeBase.Core;
 
 public partial class ChatView : UserControl
 {
@@ -137,6 +140,7 @@ public partial class ChatView : UserControl
 
             // 内容宿主：用 Border 承载，Content 变化时替换其 Child 实现流式重绘
             var contentHost = new Border { Padding = new Thickness(0) };
+            var thinking = MakeThinkingIndicator();
             var foreground = bubble.IsUser
                 ? (IBrush?)Application.Current?.FindResource("BrandForegroundBrush")
                   ?? new SolidColorBrush(Colors.White)
@@ -148,6 +152,8 @@ public partial class ChatView : UserControl
 
             void RenderContent()
             {
+                // 等待首个 token 时显示思考动画；一旦开始流式输出或已完成即隐藏
+                thinking.IsVisible = bubble.IsPending && string.IsNullOrWhiteSpace(bubble.Content);
                 if (bubble.Steps.Count > 0)
                     contentHost.Child = BuildTraceView(bubble, foreground);
                 else
@@ -204,7 +210,7 @@ public partial class ChatView : UserControl
             {
                 if (args.PropertyName == nameof(ChatBubbleViewModel.Sources) && sourceBlock is not null)
                 {
-                    sourceBlock.Text = "来源：" + bubble.Sources;
+                    sourceBlock.Text = Texts.Get("chatviewaxaml.0138") + bubble.Sources;
                     sourceBlock.IsVisible = !string.IsNullOrWhiteSpace(bubble.Sources);
                 }
                 if (args.PropertyName is nameof(ChatBubbleViewModel.Content) or
@@ -226,12 +232,15 @@ public partial class ChatView : UserControl
                     Background = (IBrush?)Application.Current?.FindResource("BrandBrush"),
                     MaxWidth = 640,
                     HorizontalAlignment = HorizontalAlignment.Right,
+                    Opacity = 0,
+                    Transitions = MakeFadeTransitions(),
                     Child = contentHost
                 };
+                bubbleBorder.AttachedToVisualTree += (_, _) => bubbleBorder.Opacity = 1;
                 Grid.SetColumn(bubbleBorder, 1);
                 grid.Children.Add(bubbleBorder);
 
-                var avatar = MakeAvatar("我", "BackgroundSidebarBrush", "TextSecondaryBrush");
+                var avatar = MakeAvatar(Texts.Get("chatviewaxaml.0139"), "BackgroundSidebarBrush", "TextSecondaryBrush");
                 Grid.SetColumn(avatar, 0);
                 avatar.HorizontalAlignment = HorizontalAlignment.Right;
                 grid.Children.Add(avatar);
@@ -240,7 +249,7 @@ public partial class ChatView : UserControl
             {
                 grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
                 grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-                var avatar = MakeAvatar("知", "BrandSoftBrush", "BrandBrush");
+                var avatar = MakeAvatar(Texts.Get("chatviewaxaml.0140"), "BrandSoftBrush", "BrandBrush");
                 Grid.SetColumn(avatar, 0);
                 grid.Children.Add(avatar);
 
@@ -253,14 +262,18 @@ public partial class ChatView : UserControl
                     BorderThickness = new Thickness(1),
                     MaxWidth = 760,
                     HorizontalAlignment = HorizontalAlignment.Left,
+                    Opacity = 0,
+                    Transitions = MakeFadeTransitions(),
                     Child = contentHost
                 };
+                bubbleBorder.AttachedToVisualTree += (_, _) => bubbleBorder.Opacity = 1;
 
                 var answerPanel = new StackPanel { Spacing = 4, MaxWidth = 760 };
+                answerPanel.Children.Add(thinking);
                 answerPanel.Children.Add(bubbleBorder);
                 sourceBlock = new TextBlock
                 {
-                    Text = "来源：" + bubble.Sources,
+                    Text = Texts.Get("chatviewaxaml.0141") + bubble.Sources,
                     FontSize = 10,
                     TextWrapping = TextWrapping.Wrap,
                     Foreground = (IBrush?)Application.Current?.FindResource("TextMutedBrush"),
@@ -277,6 +290,44 @@ public partial class ChatView : UserControl
         // 消息追加后滚动到底部
         if (_vm.Messages.Count > 0)
             Dispatcher.UIThread.Post(() => MessagesScroll.Offset = MessagesScroll.Offset.WithY(double.MaxValue));
+    }
+
+    /// <summary>消息气泡出现时的淡入过渡。</summary>
+    private static Transitions MakeFadeTransitions() => new()
+    {
+        new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromMilliseconds(260) }
+    };
+
+    /// <summary>三个依次点亮的圆点，作为"思考中"的过渡动画。</summary>
+    private static StackPanel MakeThinkingIndicator()
+    {
+        var panel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 5,
+            Margin = new Thickness(2, 2, 0, 0)
+        };
+        var brush = (IBrush?)Application.Current?.FindResource("BrandBrush")
+                    ?? new SolidColorBrush(Colors.Gray);
+        var dots = new List<Ellipse>();
+        for (var i = 0; i < 3; i++)
+        {
+            var dot = new Ellipse { Width = 6, Height = 6, Fill = brush, Opacity = 0.25 };
+            dots.Add(dot);
+            panel.Children.Add(dot);
+        }
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(170) };
+        var tick = 0;
+        timer.Tick += (_, _) =>
+        {
+            for (var i = 0; i < dots.Count; i++)
+                dots[i].Opacity = tick % dots.Count == i ? 1.0 : 0.25;
+            tick++;
+        };
+        panel.AttachedToVisualTree += (_, _) => timer.Start();
+        panel.DetachedFromVisualTree += (_, _) => timer.Stop();
+        return panel;
     }
 
     /// <summary>
@@ -314,7 +365,7 @@ public partial class ChatView : UserControl
             if (step.Round > 0)
                 header.Children.Add(new TextBlock
                 {
-                    Text = $"第 {step.Round} 轮", FontSize = 9,
+                    Text = Texts.Format("chatviewaxaml.0142", step.Round), FontSize = 9,
                     VerticalAlignment = VerticalAlignment.Center,
                     Foreground = (IBrush?)Application.Current?.FindResource("TextMutedBrush")
                 });
@@ -370,14 +421,14 @@ public partial class ChatView : UserControl
 
     private static (string Label, string ColorKey, string BgKey) StepStyle(AgentStepKind kind) => kind switch
     {
-        AgentStepKind.Thought => ("思考", "TextSecondaryBrush", "BackgroundSurfaceBrush"),
-        AgentStepKind.Action => ("行动 · 检索", "BrandBrush", "BrandSoftBrush"),
-        AgentStepKind.Observation => ("观察 · 资料", "SuccessBrush", "BackgroundSurfaceBrush"),
-        AgentStepKind.Plan => ("计划", "AccentBrush", "AccentSoftBrush"),
-        AgentStepKind.Step => ("求解步骤", "TextPrimaryBrush", "BackgroundSurfaceBrush"),
-        AgentStepKind.Answer => ("答案", "BrandBrush", "BrandSoftBrush"),
-        AgentStepKind.Error => ("错误", "AccentBrush", "AccentSoftBrush"),
-        _ => ("步骤", "TextSecondaryBrush", "BackgroundSurfaceBrush")
+        AgentStepKind.Thought => (Texts.Get("chatviewaxaml.0143"), "TextSecondaryBrush", "BackgroundSurfaceBrush"),
+        AgentStepKind.Action => (Texts.Get("chatviewaxaml.0144"), "BrandBrush", "BrandSoftBrush"),
+        AgentStepKind.Observation => (Texts.Get("chatviewaxaml.0145"), "SuccessBrush", "BackgroundSurfaceBrush"),
+        AgentStepKind.Plan => (Texts.Get("chatviewaxaml.0146"), "AccentBrush", "AccentSoftBrush"),
+        AgentStepKind.Step => (Texts.Get("chatviewaxaml.0147"), "TextPrimaryBrush", "BackgroundSurfaceBrush"),
+        AgentStepKind.Answer => (Texts.Get("chatviewaxaml.0148"), "BrandBrush", "BrandSoftBrush"),
+        AgentStepKind.Error => (Texts.Get("chatviewaxaml.0149"), "AccentBrush", "AccentSoftBrush"),
+        _ => (Texts.Get("chatviewaxaml.0150"), "TextSecondaryBrush", "BackgroundSurfaceBrush")
     };
 
     private static Border MakeAvatar(string text, string bgKey, string fgKey)

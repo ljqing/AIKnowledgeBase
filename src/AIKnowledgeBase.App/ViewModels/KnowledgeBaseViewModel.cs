@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
+using AIKnowledgeBase.Core;
 
 /// <summary>知识库管理页：知识库的创建、删除，以及跳转到文档页。</summary>
 public sealed partial class KnowledgeBaseViewModel : ViewModelBase
@@ -46,12 +47,12 @@ public sealed partial class KnowledgeBaseViewModel : ViewModelBase
                 KnowledgeBases.Clear();
                 foreach (var item in items)
                     KnowledgeBases.Add(item);
-                Message = kbs.Count == 0 ? "还没有知识库，先创建一个吧" : $"共 {kbs.Count} 个知识库";
+                Message = kbs.Count == 0 ? Texts.Get("knowledgebase.0068") : Texts.Format("knowledgebase.0069", kbs.Count);
             });
         }
         catch (Exception ex)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => Message = $"加载知识库失败：{ex.Message}");
+            await Dispatcher.UIThread.InvokeAsync(() => Message = Texts.Format("knowledgebase.0070", ex.Message));
         }
     }
 
@@ -60,7 +61,7 @@ public sealed partial class KnowledgeBaseViewModel : ViewModelBase
     {
         if (string.IsNullOrWhiteSpace(NewKnowledgeBaseName))
         {
-            Message = "请输入知识库名称";
+            Message = Texts.Get("knowledgebase.0071");
             return;
         }
 
@@ -76,12 +77,12 @@ public sealed partial class KnowledgeBaseViewModel : ViewModelBase
             await _store.CreateKnowledgeBaseAsync(kb, CancellationToken.None);
             NewKnowledgeBaseName = "";
             NewKnowledgeBaseDescription = "";
-            Message = $"已创建知识库「{kb.Name}」";
+            Message = Texts.Format("knowledgebase.0072", kb.Name);
             await LoadAsync();
         }
         catch (Exception ex)
         {
-            Message = $"创建失败：{ex.Message}";
+            Message = Texts.Format("knowledgebase.0073", ex.Message);
         }
         finally
         {
@@ -96,7 +97,7 @@ public sealed partial class KnowledgeBaseViewModel : ViewModelBase
         if (_pendingDeleteId != item.Id)
         {
             _pendingDeleteId = item.Id;
-            Message = $"再次点击删除以确认删除「{item.Name}」及其全部文档";
+            Message = Texts.Format("knowledgebase.0074", item.Name);
             return;
         }
         _pendingDeleteId = Guid.Empty;
@@ -104,12 +105,12 @@ public sealed partial class KnowledgeBaseViewModel : ViewModelBase
         try
         {
             await _store.DeleteKnowledgeBaseAsync(item.Id, CancellationToken.None);
-            Message = $"已删除知识库「{item.Name}」";
+            Message = Texts.Format("knowledgebase.0075", item.Name);
             await LoadAsync();
         }
         catch (Exception ex)
         {
-            Message = $"删除失败：{ex.Message}";
+            Message = Texts.Format("knowledgebase.0076", ex.Message);
         }
         finally
         {

@@ -5,6 +5,7 @@ using AIKnowledgeBase.Core.Models;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
 using UglyToad.PdfPig.Rendering.Skia;
+using AIKnowledgeBase.Core;
 
 /// <summary>
 /// PDF 解析：优先提取文本层（每页一个 SourceBlock，Location 记录页码）。
@@ -37,7 +38,7 @@ internal static class PdfDocumentParser
             var text = page.Text?.Trim() ?? string.Empty;
             if (text.Length > 0)
             {
-                blocks.Add(new SourceBlock { Text = text, Location = $"第 {page.Number} 页" });
+                blocks.Add(new SourceBlock { Text = text, Location = Texts.Format("pdfdocument.0270", page.Number) });
                 continue;
             }
 
@@ -46,8 +47,8 @@ internal static class PdfDocumentParser
             {
                 blocks.Add(new SourceBlock
                 {
-                    Text = "[此页无文本层，OCR 未启用或超出页数上限，未能提取文字]",
-                    Location = $"第 {page.Number} 页"
+                    Text = Texts.Get("pdfdocument.0271"),
+                    Location = Texts.Format("pdfdocument.0272", page.Number)
                 });
                 continue;
             }
@@ -56,8 +57,8 @@ internal static class PdfDocumentParser
             var ocrText = await OcrPageAsync(document, page.Number, ocr!, ct);
             blocks.Add(new SourceBlock
             {
-                Text = ocrText.Length > 0 ? ocrText : "[此页 OCR 未识别出文字]",
-                Location = $"第 {page.Number} 页（OCR）"
+                Text = ocrText.Length > 0 ? ocrText : Texts.Get("pdfdocument.0273"),
+                Location = Texts.Format("pdfdocument.0274", page.Number)
             });
         }
 

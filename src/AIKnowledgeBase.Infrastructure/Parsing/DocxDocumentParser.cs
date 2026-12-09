@@ -3,6 +3,7 @@ namespace AIKnowledgeBase.Infrastructure.Parsing;
 using AIKnowledgeBase.Core.Models;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
+using AIKnowledgeBase.Core;
 
 /// <summary>
 /// DOCX 文本解析：按段落提取（含表格单元格），保留标题样式路径作为 Location。
@@ -39,6 +40,6 @@ internal static class DocxDocumentParser
     {
         if (string.IsNullOrWhiteSpace(styleId)) return false;
         return styleId.StartsWith("Heading", StringComparison.OrdinalIgnoreCase)
-            || styleId.StartsWith("标题", StringComparison.Ordinal);
+            || styleId.StartsWith(Texts.Get("docxdocument.0269"), StringComparison.Ordinal);
     }
 }

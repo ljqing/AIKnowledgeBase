@@ -2,6 +2,7 @@ namespace AIKnowledgeBase.App.ViewModels;
 
 using AIKnowledgeBase.Core.Models;
 using CommunityToolkit.Mvvm.ComponentModel;
+using AIKnowledgeBase.Core;
 
 /// <summary>模型库列表项：既可是已下载记录，也可是候选目录项。</summary>
 public sealed partial class ModelItemViewModel : ViewModelBase
@@ -15,7 +16,7 @@ public sealed partial class ModelItemViewModel : ViewModelBase
     [ObservableProperty] private string? sourceUrl;
     [ObservableProperty] private string? expectedSha256;
     [ObservableProperty] private bool isBusy;
-    [ObservableProperty] private string statusText = "未下载";
+    [ObservableProperty] private string statusText = Texts.Get("modelitem.0091");
     [ObservableProperty] private string sizeText = "—";
 
     /// <summary>是否为候选（尚未有下载记录）。</summary>
@@ -28,7 +29,7 @@ public sealed partial class ModelItemViewModel : ViewModelBase
     partial void OnPercentChanged(double value)
     {
         if (Status == DownloadStatus.Downloading)
-            StatusText = $"下载中 {value:0}%";
+            StatusText = Texts.Format("modelitem.0092", value);
     }
 
     public static string FormatSize(long bytes)
@@ -43,10 +44,10 @@ public sealed partial class ModelItemViewModel : ViewModelBase
 
     private static string ToStatusText(DownloadStatus status) => status switch
     {
-        DownloadStatus.Downloading => "下载中",
-        DownloadStatus.Ready => "已就绪",
-        DownloadStatus.Paused => "已暂停 · 可续传",
-        DownloadStatus.Failed => "下载失败",
-        _ => "未下载"
+        DownloadStatus.Downloading => Texts.Get("modelitem.0093"),
+        DownloadStatus.Ready => Texts.Get("modelitem.0094"),
+        DownloadStatus.Paused => Texts.Get("modelitem.0095"),
+        DownloadStatus.Failed => Texts.Get("modelitem.0096"),
+        _ => Texts.Get("modelitem.0097")
     };
 }

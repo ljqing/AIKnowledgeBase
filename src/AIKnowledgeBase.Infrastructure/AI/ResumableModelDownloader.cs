@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using AIKnowledgeBase.Core.Abstractions;
 using AIKnowledgeBase.Core.Models;
+using AIKnowledgeBase.Core;
 
 /// <summary>
 /// 应用侧自主管理的模型下载器：
@@ -52,7 +53,7 @@ public sealed class ResumableModelDownloader : IModelDownloader
         if (!_active.TryAdd(tag, cts))
         {
             cts.Dispose();
-            throw new InvalidOperationException($"模型 {tag} 已在下载中");
+            throw new InvalidOperationException(Texts.Format("resumablemodeldownloader.0231", tag));
         }
 
         var targetPath = Path.Combine(_modelsDirectory, Sanitize(tag) + ".gguf");
@@ -108,7 +109,7 @@ public sealed class ResumableModelDownloader : IModelDownloader
             {
                 File.Delete(partPath);
                 throw new InvalidOperationException(
-                    $"模型 {tag} 校验失败：期望 {request.ExpectedSha256}，实际 {fileSha}");
+                    Texts.Format("resumablemodeldownloader.0232", tag, request.ExpectedSha256, fileSha));
             }
 
             // 校验通过：part 转正
@@ -195,7 +196,7 @@ public sealed class ResumableModelDownloader : IModelDownloader
             if (string.IsNullOrEmpty(root)) return;
             var drive = new DriveInfo(root);
             if (drive.AvailableFreeSpace < required)
-                throw new IOException($"磁盘空间不足：需要 {required} 字节，可用 {drive.AvailableFreeSpace} 字节");
+                throw new IOException(Texts.Format("resumablemodeldownloader.0233", required, drive.AvailableFreeSpace));
         }
         catch (DriveNotFoundException) { /* 无法判断的卷类型跳过检查 */ }
     }

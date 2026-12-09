@@ -6,10 +6,11 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using SukiUI;
 using SukiUI.Models;
+using AIKnowledgeBase.Core;
 
 /// <summary>
 /// 主题切换：基于 SukiUI 主题（提供控件模板与深浅切换），叠加应用自有资源字典
-/// （Assets/Themes 下的文献馆式配色）。键名两套完全一致，控件用 DynamicResource 引用即可实时换色。
+/// （Assets/Themes 下的 HandyControl 风格蓝白配色）。键名两套完全一致，控件用 DynamicResource 引用即可实时换色。
 /// </summary>
 public static class ThemeService
 {
@@ -20,9 +21,9 @@ public static class ThemeService
     private static readonly HashSet<string> ThemeUris =
         new(StringComparer.OrdinalIgnoreCase) { LightUri, DarkUri };
 
-    // 品牌色沿用 UI 设计规范的墨绿 / 赭石铜，避免 SukiUI 默认蓝紫风。
+    // HandyControl 风格蓝白：SukiUI 底层控件也跟随同一主色，避免与自有字典割裂。
     private static readonly SukiColorTheme BrandColorTheme =
-        new("知库墨绿", Color.FromArgb(255, 0x2E, 0x5D, 0x4E), Color.FromArgb(255, 0xB4, 0x64, 0x2A));
+        new(Texts.Get("theme.0001"), Color.FromArgb(255, 0x2E, 0x7B, 0xE6), Color.FromArgb(255, 0x00, 0xA3, 0xC4));
 
     public static void ApplyConfiguredTheme(Application app)
     {

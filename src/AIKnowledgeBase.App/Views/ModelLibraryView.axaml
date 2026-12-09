@@ -2,7 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:AIKnowledgeBase.App.ViewModels"
              x:Class="AIKnowledgeBase.App.Views.ModelLibraryView"
-             x:DataType="vm:ModelLibraryViewModel">
+             x:DataType="vm:ModelLibraryViewModel" xmlns:svc="using:AIKnowledgeBase.App.Services">
 
     <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="28,22,28,16">
         <!-- 概览栏 -->
@@ -11,18 +11,18 @@
                 BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
             <Grid ColumnDefinitions="*,Auto,Auto">
                 <StackPanel Grid.Column="0">
-                    <TextBlock Text="模型存储" FontSize="11" FontFamily="{DynamicResource FontMono}"
+                    <TextBlock Text="{svc:Text xaml.0036}" FontSize="11" FontFamily="{DynamicResource FontMono}"
                                Foreground="{DynamicResource TextMutedBrush}"/>
                     <TextBlock Text="{Binding TotalSizeText}" FontSize="22" FontWeight="Bold"
                                FontFamily="{DynamicResource FontMono}"
                                Foreground="{DynamicResource TextPrimaryBrush}"/>
                 </StackPanel>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,24,0">
-                    <TextBlock Text="来源" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
-                    <TextBlock Text="Ollama / GGUF 直连" FontSize="12"
+                    <TextBlock Text="{svc:Text xaml.0037}" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                    <TextBlock Text="{svc:Text xaml.0038}" FontSize="12"
                                Foreground="{DynamicResource TextSecondaryBrush}"/>
                 </StackPanel>
-                <Button Grid.Column="2" Content="刷新" VerticalAlignment="Center"
+                <Button Grid.Column="2" Content="{svc:Text xaml.0039}" VerticalAlignment="Center"
                         Command="{Binding RefreshCommand}"
                         Background="{DynamicResource BrandSoftBrush}"
                         Foreground="{DynamicResource BrandBrush}" Padding="14,7"/>
@@ -34,21 +34,21 @@
                 Background="{DynamicResource BackgroundSurfaceBrush}"
                 BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
             <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,*,*,Auto,Auto" ColumnSpacing="10">
-                <TextBlock Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="5" Text="直连 GGUF 源 · 支持断点续传与 SHA-256 校验"
+                <TextBlock Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="5" Text="{svc:Text xaml.0040}"
                            FontSize="11" FontFamily="{DynamicResource FontMono}"
                            Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,9"/>
 
-                <TextBox Grid.Row="1" Grid.Column="0" PlaceholderText="模型名称 (如 qwen2.5:7b)"
+                <TextBox Grid.Row="1" Grid.Column="0" PlaceholderText="{svc:Text xaml.0041}"
                          Text="{Binding NewModelTag}" FontSize="12"/>
-                <TextBox Grid.Row="1" Grid.Column="1" PlaceholderText="GGUF 文件 URL"
+                <TextBox Grid.Row="1" Grid.Column="1" PlaceholderText="{svc:Text xaml.0042}"
                          Text="{Binding NewSourceUrl}" FontSize="12"/>
-                <TextBox Grid.Row="1" Grid.Column="2" PlaceholderText="SHA-256 (可选)"
+                <TextBox Grid.Row="1" Grid.Column="2" PlaceholderText="{svc:Text xaml.0043}"
                          Text="{Binding NewExpectedSha256}" FontSize="12"/>
                 <ComboBox Grid.Row="1" Grid.Column="3" Width="86" SelectedIndex="{Binding NewKindIndex}">
-                    <ComboBoxItem Content="生成"/>
-                    <ComboBoxItem Content="向量"/>
+                    <ComboBoxItem Content="{svc:Text xaml.0044}"/>
+                    <ComboBoxItem Content="{svc:Text xaml.0045}"/>
                 </ComboBox>
-                <Button Grid.Row="1" Grid.Column="4" Content="添加" Command="{Binding AddCandidateCommand}"
+                <Button Grid.Row="1" Grid.Column="4" Content="{svc:Text xaml.0046}" Command="{Binding AddCandidateCommand}"
                         Background="{DynamicResource BrandBrush}"
                         Foreground="{DynamicResource BrandForegroundBrush}" Padding="16,6"/>
             </Grid>
@@ -88,24 +88,24 @@
                                                FontFamily="{DynamicResource FontMono}"
                                                Foreground="{DynamicResource TextMutedBrush}"/>
 
-                                    <Button Content="下载" IsVisible="{Binding IsCandidate}"
+                                    <Button Content="{svc:Text xaml.0047}" IsVisible="{Binding IsCandidate}"
                                             IsEnabled="{Binding !IsBusy}"
                                             Command="{Binding $parent[UserControl].((vm:ModelLibraryViewModel)DataContext).DownloadCommand}"
                                             CommandParameter="{Binding}"
                                             Background="{DynamicResource BrandBrush}"
                                             Foreground="{DynamicResource BrandForegroundBrush}" Padding="14,6"/>
-                                    <Button Content="续传" IsVisible="{Binding !IsCandidate}"
+                                    <Button Content="{svc:Text xaml.0048}" IsVisible="{Binding !IsCandidate}"
                                             IsEnabled="{Binding !IsBusy}"
                                             Command="{Binding $parent[UserControl].((vm:ModelLibraryViewModel)DataContext).DownloadCommand}"
                                             CommandParameter="{Binding}"
                                             Background="{DynamicResource BrandBrush}"
                                             Foreground="{DynamicResource BrandForegroundBrush}" Padding="14,6"/>
-                                    <Button Content="取消" IsVisible="{Binding IsBusy}"
+                                    <Button Content="{svc:Text xaml.0049}" IsVisible="{Binding IsBusy}"
                                             Command="{Binding $parent[UserControl].((vm:ModelLibraryViewModel)DataContext).CancelCommand}"
                                             CommandParameter="{Binding}"
                                             Background="{DynamicResource AccentSoftBrush}"
                                             Foreground="{DynamicResource AccentBrush}" Padding="14,6"/>
-                                    <Button Content="删除" IsVisible="{Binding !IsCandidate}"
+                                    <Button Content="{svc:Text xaml.0050}" IsVisible="{Binding !IsCandidate}"
                                             IsEnabled="{Binding !IsBusy}"
                                             Command="{Binding $parent[UserControl].((vm:ModelLibraryViewModel)DataContext).DeleteCommand}"
                                             CommandParameter="{Binding}"

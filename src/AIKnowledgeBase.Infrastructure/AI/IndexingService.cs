@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using AIKnowledgeBase.Core.Abstractions;
 using AIKnowledgeBase.Core.Models;
 using AIKnowledgeBase.Infrastructure.Persistence;
+using AIKnowledgeBase.Core;
 
 /// <summary>
 /// 索引编排：解析 → 切分 → 向量化 → 落库，逐步上报状态。
@@ -56,7 +57,7 @@ public sealed class IndexingService
         {
             ct.ThrowIfCancellationRequested();
             if (!_parser.CanParse(Path.GetExtension(filePath)))
-                throw new NotSupportedException($"暂不支持的文件格式：{Path.GetExtension(filePath)}");
+                throw new NotSupportedException(Texts.Format("indexing.0196", Path.GetExtension(filePath)));
 
             document.FileHash = await ComputeHashAsync(filePath, ct);
 
@@ -64,7 +65,7 @@ public sealed class IndexingService
             var existing = await _store.FindByHashAsync(knowledgeBaseId, document.FileHash, ct);
             if (!force && existing is not null && existing.Status == DocumentStatus.Indexed)
             {
-                progress?.Report((DocumentStatus.Indexed, "内容未变化，跳过重复索引"));
+                progress?.Report((DocumentStatus.Indexed, Texts.Get("indexing.0197")));
                 return existing;
             }
             if (existing is not null)
@@ -77,12 +78,12 @@ public sealed class IndexingService
                 await _store.CreateDocumentAsync(document, ct);
             }
 
-            progress?.Report((DocumentStatus.Parsing, "正在解析文档…"));
+            progress?.Report((DocumentStatus.Parsing, Texts.Get("indexing.0198")));
             document.Status = DocumentStatus.Parsing;
             await _store.UpdateDocumentAsync(document, ct);
             var parsed = await _parser.ParseAsync(filePath, ct);
 
-            progress?.Report((DocumentStatus.Chunking, "正在切分文本…"));
+            progress?.Report((DocumentStatus.Chunking, Texts.Get("indexing.0199")));
             document.Status = DocumentStatus.Chunking;
             await _store.UpdateDocumentAsync(document, ct);
             var chunks = _chunker.Chunk(parsed, _options);
@@ -96,7 +97,7 @@ public sealed class IndexingService
             await _store.ReplaceChunksAsync(document.Id, knowledgeBaseId, bound, ct);
 
             // 向量化失败不阻断：保留文本索引供关键词检索
-            progress?.Report((DocumentStatus.Embedding, "正在生成向量…"));
+            progress?.Report((DocumentStatus.Embedding, Texts.Get("indexing.0200")));
             document.Status = DocumentStatus.Embedding;
             await _store.UpdateDocumentAsync(document, ct);
 
@@ -110,19 +111,19 @@ public sealed class IndexingService
                 }
                 catch (Exception ex)
                 {
-                    document.ErrorMessage = $"向量化已跳过（关键词检索仍可用）：{ex.Message}";
+                    document.ErrorMessage = Texts.Format("indexing.0201", ex.Message);
                 }
             }
             else
             {
-                document.ErrorMessage = "未配置 Embedding，已建立文本索引（关键词检索可用）";
+                document.ErrorMessage = Texts.Get("indexing.0202");
             }
 
             document.Status = DocumentStatus.Indexed;
             document.ChunkCount = bound.Count;
             document.IndexedAt = DateTimeOffset.Now;
             await _store.UpdateDocumentAsync(document, ct);
-            progress?.Report((DocumentStatus.Indexed, $"索引完成，共 {bound.Count} 个片段"));
+            progress?.Report((DocumentStatus.Indexed, Texts.Format("indexing.0203", bound.Count)));
             return document;
         }
         catch (Exception ex)

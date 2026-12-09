@@ -2,6 +2,7 @@ namespace AIKnowledgeBase.Infrastructure.AI;
 
 using System.Runtime.InteropServices;
 using Microsoft.Data.Sqlite;
+using AIKnowledgeBase.Core;
 
 /// <summary>
 /// sqlite-vec loadable 扩展的跨平台定位与加载。
@@ -22,7 +23,7 @@ public static class SqliteVecLoader
         {
             if (!File.Exists(path))
             {
-                lastError = $"扩展文件不存在：{path}";
+                lastError = Texts.Format("sqlitevecloader.0234", path);
                 continue;
             }
 
@@ -33,18 +34,18 @@ public static class SqliteVecLoader
                 cmd.CommandText = "SELECT vec_version();";
                 var version = cmd.ExecuteScalar() as string;
                 if (string.IsNullOrWhiteSpace(version))
-                    throw new InvalidOperationException("vec_version() 未返回版本号");
+                    throw new InvalidOperationException(Texts.Get("sqlitevecloader.0235"));
 
                 error = null;
                 return true;
             }
             catch (Exception ex)
             {
-                lastError = $"加载 {path} 失败：{ex.Message}";
+                lastError = Texts.Format("sqlitevecloader.0236", path, ex.Message);
             }
         }
 
-        error = lastError ?? "未找到 sqlite-vec 扩展文件";
+        error = lastError ?? Texts.Get("sqlitevecloader.0237");
         return false;
     }
 

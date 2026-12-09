@@ -2,7 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:AIKnowledgeBase.App.ViewModels"
              x:Class="AIKnowledgeBase.App.Views.KnowledgeBaseView"
-             x:DataType="vm:KnowledgeBaseViewModel">
+             x:DataType="vm:KnowledgeBaseViewModel" xmlns:svc="using:AIKnowledgeBase.App.Services">
 
     <Grid RowDefinitions="Auto,*,Auto" Margin="18,16,18,14">
 
@@ -12,10 +12,10 @@
                 BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
             <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
                 <TextBox Grid.Row="0" Text="{Binding NewKnowledgeBaseName}" Height="32" FontSize="12"
-                         PlaceholderText="知识库名称" Padding="10,0" VerticalContentAlignment="Center"/>
+                         PlaceholderText="{svc:Text xaml.0030}" Padding="10,0" VerticalContentAlignment="Center"/>
                 <TextBox Grid.Row="1" Text="{Binding NewKnowledgeBaseDescription}" Height="30" FontSize="11"
-                         PlaceholderText="描述（可选）" Padding="10,0" VerticalContentAlignment="Center"/>
-                <Button Grid.Row="2" Content="＋ 新建知识库" Command="{Binding CreateKnowledgeBaseCommand}"
+                         PlaceholderText="{svc:Text xaml.0031}" Padding="10,0" VerticalContentAlignment="Center"/>
+                <Button Grid.Row="2" Content="{svc:Text xaml.0032}" Command="{Binding CreateKnowledgeBaseCommand}"
                         HorizontalAlignment="Right" Padding="12,5" FontSize="11"
                         Background="{DynamicResource BrandBrush}"
                         Foreground="{DynamicResource BrandForegroundBrush}"/>
@@ -45,17 +45,17 @@
                                            Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap"
                                            MaxLines="2"/>
                                 <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding DocumentCount, StringFormat='{}{0} 个文档'}"
+                                    <TextBlock Text="{Binding DocumentCountText}"
                                                FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                     <TextBlock Text="{Binding CreatedText}" FontSize="11"
                                                Foreground="{DynamicResource TextMutedBrush}"/>
                                 </StackPanel>
                                 <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8">
-                                    <Button Content="管理文档" Command="{Binding OpenDocumentsCommand}"
+                                    <Button Content="{svc:Text xaml.0034}" Command="{Binding OpenDocumentsCommand}"
                                             Padding="12,6" FontSize="11"
                                             Background="{DynamicResource BrandBrush}"
                                             Foreground="{DynamicResource BrandForegroundBrush}"/>
-                                    <Button Content="删除" Command="{Binding DeleteCommand}"
+                                    <Button Content="{svc:Text xaml.0035}" Command="{Binding DeleteCommand}"
                                             Padding="12,6" FontSize="11" Background="Transparent"
                                             Foreground="{DynamicResource DangerBrush}"/>
                                 </StackPanel>

@@ -2,14 +2,14 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:AIKnowledgeBase.App.ViewModels"
              x:Class="AIKnowledgeBase.App.Views.SettingsView"
-             x:DataType="vm:SettingsViewModel">
+             x:DataType="vm:SettingsViewModel" xmlns:svc="using:AIKnowledgeBase.App.Services">
 
     <ScrollViewer>
         <StackPanel Margin="28,22,28,16" MaxWidth="760">
-            <TextBlock Text="在线 API" FontSize="18" FontWeight="Bold"
+            <TextBlock Text="{svc:Text xaml.0051}" FontSize="18" FontWeight="Bold"
                        FontFamily="{DynamicResource FontDisplay}"
                        Foreground="{DynamicResource TextPrimaryBrush}"/>
-            <TextBlock Text="配置 OpenAI 兼容的在线推理服务；密钥经加密后仅存本地"
+            <TextBlock Text="{svc:Text xaml.0052}"
                        FontSize="12" Margin="0,4,0,18"
                        Foreground="{DynamicResource TextMutedBrush}"/>
 
@@ -20,25 +20,25 @@
                     <!-- Provider 类型 + 显示名 -->
                     <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
                         <StackPanel Grid.Column="0">
-                            <TextBlock Text="Provider 类型" FontSize="11" Margin="0,0,0,5"
+                            <TextBlock Text="{svc:Text xaml.0053}" FontSize="11" Margin="0,0,0,5"
                                        Foreground="{DynamicResource TextSecondaryBrush}"/>
                             <ComboBox ItemsSource="{Binding ProviderTypes}"
                                       SelectedItem="{Binding ProviderType}" HorizontalAlignment="Stretch"/>
                         </StackPanel>
                         <StackPanel Grid.Column="1">
-                            <TextBlock Text="显示名称" FontSize="11" Margin="0,0,0,5"
+                            <TextBlock Text="{svc:Text xaml.0054}" FontSize="11" Margin="0,0,0,5"
                                        Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            <TextBox Text="{Binding DisplayName}" PlaceholderText="如 DeepSeek"/>
+                            <TextBox Text="{Binding DisplayName}" PlaceholderText="{svc:Text xaml.0055}"/>
                         </StackPanel>
                     </Grid>
 
                     <!-- API 地址 -->
                     <StackPanel>
-                        <TextBlock Text="API 地址 (Base URL)" FontSize="11" Margin="0,0,0,5"
+                        <TextBlock Text="{svc:Text xaml.0056}" FontSize="11" Margin="0,0,0,5"
                                    Foreground="{DynamicResource TextSecondaryBrush}"/>
                         <TextBox Text="{Binding BaseUrl}"
                                  PlaceholderText="https://api.deepseek.com/v1"/>
-                        <TextBlock Text="填写 OpenAI 兼容服务的根地址，测试时会请求 {Base URL}/models"
+                        <TextBlock Text="{svc:Text xaml.0057}"
                                    FontSize="10" Margin="0,5,0,0"
                                    Foreground="{DynamicResource TextMutedBrush}"/>
                     </StackPanel>
@@ -48,32 +48,32 @@
                         <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
                             <TextBlock Grid.Column="0" Text="API Key" FontSize="11"
                                        Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            <TextBlock Grid.Column="1" Text="已保存 · 留空不修改" FontSize="10"
+                            <TextBlock Grid.Column="1" Text="{svc:Text xaml.0058}" FontSize="10"
                                        IsVisible="{Binding HasApiKey}"
                                        Foreground="{DynamicResource SuccessBrush}"/>
                         </Grid>
                         <TextBox Text="{Binding ApiKey}" PasswordChar="●"
-                                 PlaceholderText="sk-... （留空表示不修改）" Margin="0,5,0,0"/>
+                                 PlaceholderText="{svc:Text xaml.0059}" Margin="0,5,0,0"/>
                     </StackPanel>
 
                     <!-- 默认模型 + 设为默认 -->
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
                         <StackPanel Grid.Column="0">
-                            <TextBlock Text="默认模型" FontSize="11" Margin="0,0,0,5"
+                            <TextBlock Text="{svc:Text xaml.0060}" FontSize="11" Margin="0,0,0,5"
                                        Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            <TextBox Text="{Binding DefaultModel}" PlaceholderText="如 deepseek-chat"/>
+                            <TextBox Text="{Binding DefaultModel}" PlaceholderText="{svc:Text xaml.0061}"/>
                         </StackPanel>
-                        <CheckBox Grid.Column="1" Content="设为默认 Provider" IsChecked="{Binding IsDefault}"
+                        <CheckBox Grid.Column="1" Content="{svc:Text xaml.0062}" IsChecked="{Binding IsDefault}"
                                   VerticalAlignment="Bottom" Margin="0,0,0,8"
                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
                     </Grid>
 
                     <!-- 操作按钮 -->
                     <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6,0,0">
-                        <Button Content="保存配置" Command="{Binding SaveCommand}" IsEnabled="{Binding !IsBusy}"
+                        <Button Content="{svc:Text xaml.0063}" Command="{Binding SaveCommand}" IsEnabled="{Binding !IsBusy}"
                                 Background="{DynamicResource BrandBrush}"
                                 Foreground="{DynamicResource BrandForegroundBrush}" Padding="20,8"/>
-                        <Button Content="测试连接" Command="{Binding TestConnectionCommand}" IsEnabled="{Binding !Testing}"
+                        <Button Content="{svc:Text xaml.0064}" Command="{Binding TestConnectionCommand}" IsEnabled="{Binding !Testing}"
                                 Background="{DynamicResource BrandSoftBrush}"
                                 Foreground="{DynamicResource BrandBrush}" Padding="20,8"/>
                     </StackPanel>
@@ -87,7 +87,7 @@
                 </StackPanel>
             </Border>
 
-            <TextBlock Text="安全说明：API Key 使用 AES-256 加密后存于本地，不随配置上传；清除后需重新填写。"
+            <TextBlock Text="{svc:Text xaml.0065}"
                        FontSize="10" Margin="0,14,0,0" TextWrapping="Wrap"
                        Foreground="{DynamicResource TextMutedBrush}"/>
 
@@ -96,31 +96,31 @@
                     Background="{DynamicResource BackgroundSurfaceBrush}"
                     BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
                 <StackPanel Spacing="10">
-                    <TextBlock Text="记忆与检索" FontSize="13" FontWeight="SemiBold"
+                    <TextBlock Text="{svc:Text xaml.0066}" FontSize="13" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextPrimaryBrush}"/>
-                    <TextBlock Text="分层记忆：工作（会话内）→ 情景（事件）→ 语义（知识）。数据存于本地 SQLite。"
+                    <TextBlock Text="{svc:Text xaml.0067}"
                                FontSize="10" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextMutedBrush}"/>
 
                     <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="8">
-                        <CheckBox Grid.Row="0" Grid.Column="0" Content="启用记忆" IsChecked="{Binding MemoryEnabled}"
+                        <CheckBox Grid.Row="0" Grid.Column="0" Content="{svc:Text xaml.0068}" IsChecked="{Binding MemoryEnabled}"
                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
-                        <TextBlock Grid.Row="0" Grid.Column="1" Text="对话相关记忆注入提示词"
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{svc:Text xaml.0069}"
                                    FontSize="10" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextMutedBrush}"/>
-                        <CheckBox Grid.Row="1" Grid.Column="0" Content="自动记录" IsChecked="{Binding AutoRecord}"
+                        <CheckBox Grid.Row="1" Grid.Column="0" Content="{svc:Text xaml.0070}" IsChecked="{Binding AutoRecord}"
                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
-                        <TextBlock Grid.Row="1" Grid.Column="1" Text="回答后自动写入本轮对话"
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{svc:Text xaml.0071}"
                                    FontSize="10" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextMutedBrush}"/>
-                        <CheckBox Grid.Row="2" Grid.Column="0" Content="MQE 扩展" IsChecked="{Binding MqeEnabled}"
+                        <CheckBox Grid.Row="2" Grid.Column="0" Content="{svc:Text xaml.0072}" IsChecked="{Binding MqeEnabled}"
                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
-                        <TextBlock Grid.Row="2" Grid.Column="1" Text="多查询扩展，提高召回（增加 LLM 调用）"
+                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{svc:Text xaml.0073}"
                                    FontSize="10" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextMutedBrush}"/>
                         <CheckBox Grid.Row="3" Grid.Column="0" Content="HyDE" IsChecked="{Binding HydeEnabled}"
                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
-                        <TextBlock Grid.Row="3" Grid.Column="1" Text="假设文档嵌入，适合专业领域检索"
+                        <TextBlock Grid.Row="3" Grid.Column="1" Text="{svc:Text xaml.0074}"
                                    FontSize="10" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextMutedBrush}"/>
                     </Grid>
@@ -128,14 +128,14 @@
                     <Grid ColumnDefinitions="*,Auto,Auto,Auto">
                         <TextBlock Grid.Column="0" Text="{Binding MemoryStats}" FontSize="11"
                                    VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                        <Button Grid.Column="1" Content="刷新" Command="{Binding RefreshMemoryStatsCommand}"
+                        <Button Grid.Column="1" Content="{svc:Text xaml.0075}" Command="{Binding RefreshMemoryStatsCommand}"
                                 Padding="10,5" Margin="0,0,6,0" FontSize="11"/>
-                        <Button Grid.Column="2" Content="整合" Command="{Binding ConsolidateMemoryCommand}"
+                        <Button Grid.Column="2" Content="{svc:Text xaml.0076}" Command="{Binding ConsolidateMemoryCommand}"
                                 Padding="10,5" Margin="0,0,6,0" FontSize="11"/>
-                        <Button Grid.Column="3" Content="遗忘" Command="{Binding ForgetMemoryCommand}"
+                        <Button Grid.Column="3" Content="{svc:Text xaml.0077}" Command="{Binding ForgetMemoryCommand}"
                                 Padding="10,5" FontSize="11"/>
                     </Grid>
-                    <TextBlock Text="注：勾选状态在重启后由 appsettings.json 的 memory:* / retrieval:* 配置决定；"
+                    <TextBlock Text="{svc:Text xaml.0078}"
                                FontSize="10" TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}"/>
                 </StackPanel>
             </Border>

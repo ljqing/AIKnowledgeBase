@@ -12,6 +12,7 @@ using AIKnowledgeBase.Infrastructure.Persistence;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using AIKnowledgeBase.Core;
 
 /// <summary>对话页：会话列表持久化 + 本地 Ollama / 在线 API 引擎切换 + 流式输出。</summary>
 public sealed partial class ChatViewModel : ViewModelBase
@@ -42,12 +43,36 @@ public sealed partial class ChatViewModel : ViewModelBase
     [ObservableProperty] private string input = "";
     [ObservableProperty] private bool isBusy;
     [ObservableProperty] private bool isLocal = true;
-    [ObservableProperty] private string engineLabel = "正在检测引擎…";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ConfigSummary))]
+    private string engineLabel = Texts.Get("chat.0002");
     [ObservableProperty] private string hint = "";
     [ObservableProperty] private string onlineSummary = "";
-    [ObservableProperty] private bool useKnowledgeBase = true;
-    [ObservableProperty] private string retrievalSummary = "知识库检索：开启（全部知识库）";
-    [ObservableProperty] private KnowledgeBaseChoiceViewModel? selectedKnowledgeBase;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ConfigSummary))]
+    private bool useKnowledgeBase = true;
+    [ObservableProperty] private string retrievalSummary = Texts.Get("chat.0003");
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ConfigSummary))]
+    private KnowledgeBaseChoiceViewModel? selectedKnowledgeBase;
+
+    /// <summary>顶部配置卡片是否收起；收起后消息区自动占据释放出来的高度。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ConfigToggleText))]
+    private bool isConfigCollapsed;
+
+    /// <summary>收起状态下的一行摘要：引擎 · 回答范式 · 知识库检索状态。</summary>
+    public string ConfigSummary => Texts.Format("chat.config.summary",
+        EngineLabel,
+        SelectedAgentModeChoice.Label,
+        UseKnowledgeBase
+            ? Texts.Format("chat.config.kbOn", SelectedKnowledgeBase?.Name ?? Texts.Get("chat.allKnowledgeBases"))
+            : Texts.Get("chat.config.kbOff"));
+
+    /// <summary>折叠按钮文案随展开/收起状态切换。</summary>
+    public string ConfigToggleText => IsConfigCollapsed
+        ? Texts.Get("chat.config.expand")
+        : Texts.Get("chat.config.collapse");
 
     private AgentMode agentMode = AgentMode.Direct;
     public AgentMode AgentMode
@@ -56,16 +81,19 @@ public sealed partial class ChatViewModel : ViewModelBase
         set
         {
             if (SetProperty(ref agentMode, value))
+            {
                 OnPropertyChanged(nameof(SelectedAgentModeChoice));
+                OnPropertyChanged(nameof(ConfigSummary));
+            }
         }
     }
 
     /// <summary>范式选项（供 UI 下拉框展示）。</summary>
     public IReadOnlyList<AgentModeChoice> AgentModes { get; } = new[]
     {
-        new AgentModeChoice(AgentMode.Direct, "直接回答"),
-        new AgentModeChoice(AgentMode.ReAct, "ReAct（推理-行动）"),
-        new AgentModeChoice(AgentMode.PlanAndSolve, "Plan-and-Solve（规划-求解）")
+        new AgentModeChoice(AgentMode.Direct, Texts.Get("chat.0004")),
+        new AgentModeChoice(AgentMode.ReAct, Texts.Get("chat.0005")),
+        new AgentModeChoice(AgentMode.PlanAndSolve, Texts.Get("chat.0006"))
     };
 
     /// <summary>ComboBox 绑定项，与 AgentMode 双向同步。</summary>
@@ -107,7 +135,7 @@ public sealed partial class ChatViewModel : ViewModelBase
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 KnowledgeBaseChoices.Clear();
-                KnowledgeBaseChoices.Add(new KnowledgeBaseChoiceViewModel(null, "全部知识库"));
+                KnowledgeBaseChoices.Add(new KnowledgeBaseChoiceViewModel(null, Texts.Get("chat.0007")));
                 foreach (var kb in kbs)
                     KnowledgeBaseChoices.Add(new KnowledgeBaseChoiceViewModel(kb.Id, kb.Name));
                 SelectedKnowledgeBase = KnowledgeBaseChoices[0];
@@ -116,7 +144,7 @@ public sealed partial class ChatViewModel : ViewModelBase
         catch (Exception ex)
         {
             await Dispatcher.UIThread.InvokeAsync(() =>
-                RetrievalSummary = $"知识库列表加载失败：{ex.Message}");
+                RetrievalSummary = Texts.Format("chat.0008", ex.Message));
         }
     }
 
@@ -129,23 +157,23 @@ public sealed partial class ChatViewModel : ViewModelBase
     {
         if (!UseKnowledgeBase)
         {
-            RetrievalSummary = "知识库检索：已关闭，按通用知识回答";
+            RetrievalSummary = Texts.Get("chat.0009");
             return;
         }
         if (!_hasRetrieved)
         {
-            RetrievalSummary = $"知识库检索（{SelectedKnowledgeBase?.Name ?? "全部知识库"}）：已开启，输入问题后自动检索";
+            RetrievalSummary = Texts.Format("chat.0010", SelectedKnowledgeBase?.Name ?? Texts.Get("chat.allKnowledgeBases"));
             return;
         }
         if (context.Count == 0)
         {
-            RetrievalSummary = $"知识库检索（{SelectedKnowledgeBase?.Name ?? "全部知识库"}）：未命中，按通用知识回答";
+            RetrievalSummary = Texts.Format("chat.0011", SelectedKnowledgeBase?.Name ?? Texts.Get("chat.allKnowledgeBases"));
             return;
         }
 
-        var names = context.Select(r => r.Chunk.DocumentName ?? "文档")
+        var names = context.Select(r => r.Chunk.DocumentName ?? Texts.Get("chat.0012"))
             .Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().Take(3);
-        RetrievalSummary = $"知识库检索（{SelectedKnowledgeBase?.Name ?? "全部知识库"}）：命中 {context.Count} 条 · {string.Join("、", names)}";
+        RetrievalSummary = Texts.Format("chat.0013", SelectedKnowledgeBase?.Name ?? Texts.Get("chat.allKnowledgeBases"), context.Count, string.Join("、", names));
     }
 
     private async Task InitializeAsync()
@@ -168,7 +196,7 @@ public sealed partial class ChatViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => Hint = $"加载会话失败：{ex.Message}");
+            await Dispatcher.UIThread.InvokeAsync(() => Hint = Texts.Format("chat.0014", ex.Message));
         }
     }
 
@@ -217,7 +245,7 @@ public sealed partial class ChatViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => Hint = $"加载会话失败：{ex.Message}");
+            await Dispatcher.UIThread.InvokeAsync(() => Hint = Texts.Format("chat.0015", ex.Message));
         }
     }
 
@@ -239,7 +267,7 @@ public sealed partial class ChatViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => Hint = $"加载消息失败：{ex.Message}");
+            await Dispatcher.UIThread.InvokeAsync(() => Hint = Texts.Format("chat.0016", ex.Message));
         }
     }
 
@@ -283,30 +311,30 @@ public sealed partial class ChatViewModel : ViewModelBase
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (config is null || string.IsNullOrWhiteSpace(config.BaseUrl))
-                    OnlineSummary = "未配置（去设置页填写）";
+                    OnlineSummary = Texts.Get("chat.0017");
                 else
-                    OnlineSummary = $"{config.DisplayName} · {config.DefaultModel ?? "未指定模型"}";
+                    OnlineSummary = Texts.Format("chat.0018", config.DisplayName, config.DefaultModel ?? Texts.Get("chat.unspecifiedModel"));
 
                 if (IsLocal)
                 {
-                    EngineLabel = $"本地 Ollama · {_localModel}";
-                    Hint = "本地模型需先安装并启动 Ollama；未安装时可切到在线引擎。";
+                    EngineLabel = Texts.Format("chat.0019", _localModel);
+                    Hint = Texts.Get("chat.0020");
                 }
                 else if (config is null || string.IsNullOrWhiteSpace(config.BaseUrl))
                 {
-                    EngineLabel = "在线引擎 · 未配置";
-                    Hint = "请到「设置」页填写 API 地址与密钥并保存，或切换到本地引擎。";
+                    EngineLabel = Texts.Get("chat.0021");
+                    Hint = Texts.Get("chat.0022");
                 }
                 else
                 {
-                    EngineLabel = $"在线 · {OnlineSummary}";
+                    EngineLabel = Texts.Format("chat.0023", OnlineSummary);
                     Hint = "";
                 }
             });
         }
         catch (Exception ex)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => EngineLabel = $"引擎检测失败：{ex.Message}");
+            await Dispatcher.UIThread.InvokeAsync(() => EngineLabel = Texts.Format("chat.0024", ex.Message));
         }
     }
 
@@ -315,6 +343,10 @@ public sealed partial class ChatViewModel : ViewModelBase
 
     [RelayCommand]
     private void UseOnline() => IsLocal = false;
+
+    /// <summary>收起/展开顶部配置卡片，扩大或还原对话显示区域。</summary>
+    [RelayCommand]
+    private void ToggleConfig() => IsConfigCollapsed = !IsConfigCollapsed;
 
     [RelayCommand]
     private async Task NewConversation()
@@ -327,7 +359,7 @@ public sealed partial class ChatViewModel : ViewModelBase
     {
         var conversation = new Conversation
         {
-            Title = "新对话",
+            Title = Texts.Get("chat.0025"),
             EngineKind = IsLocal ? EngineKind.Local : EngineKind.Online
         };
         try
@@ -336,7 +368,7 @@ public sealed partial class ChatViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => Hint = $"新建会话失败：{ex.Message}");
+            await Dispatcher.UIThread.InvokeAsync(() => Hint = Texts.Format("chat.0026", ex.Message));
             return;
         }
 
@@ -363,7 +395,7 @@ public sealed partial class ChatViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => Hint = $"删除会话失败：{ex.Message}");
+            await Dispatcher.UIThread.InvokeAsync(() => Hint = Texts.Format("chat.0027", ex.Message));
             return;
         }
 
@@ -404,8 +436,8 @@ public sealed partial class ChatViewModel : ViewModelBase
         IsBusy = true;
         Hint = "";
         RetrievalSummary = mode == AgentMode.Direct
-            ? (UseKnowledgeBase ? "正在检索知识库…" : "知识库检索：已关闭，按通用知识回答")
-            : $"{ModeLabel(mode)} 多轮推理中…";
+            ? (UseKnowledgeBase ? Texts.Get("chat.0028") : Texts.Get("chat.0029"))
+            : Texts.Format("chat.0030", ModeLabel(mode));
         _activeCts = new CancellationTokenSource();
         var token = _activeCts.Token;
 
@@ -442,7 +474,7 @@ public sealed partial class ChatViewModel : ViewModelBase
         {
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                answer.Content = text.Length > 0 ? text + "\n\n[已停止生成]" : "[已停止生成]";
+                answer.Content = text.Length > 0 ? text + Texts.Get("chat.0031") : Texts.Get("chat.0032");
                 answer.IsPending = false;
             });
         }
@@ -450,7 +482,7 @@ public sealed partial class ChatViewModel : ViewModelBase
         {
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                answer.Content = $"调用失败：{ex.Message}";
+                answer.Content = Texts.Format("chat.0033", ex.Message);
                 answer.IsError = true;
                 answer.IsPending = false;
             });
@@ -496,7 +528,7 @@ public sealed partial class ChatViewModel : ViewModelBase
             }, ct);
             if (hits.Count == 0) return "";
             var sb = new System.Text.StringBuilder();
-            sb.AppendLine("以下是关于用户/过往对话的相关记忆，必要时可作为背景（不要原样复述）：");
+            sb.AppendLine(Texts.Get("chat.0034"));
             foreach (var h in hits)
                 sb.AppendLine($"- [{h.Item.Kind}] {h.Item.Content}");
             return sb.ToString().TrimEnd();
@@ -514,7 +546,7 @@ public sealed partial class ChatViewModel : ViewModelBase
         if (!_config.MemoryEnabled || !_config.MemoryAutoRecord || string.IsNullOrWhiteSpace(answerText)) return;
         try
         {
-            var content = $"用户问：{Truncate(question, 120)}\n回答摘要：{Truncate(answerText, 200)}";
+            var content = Texts.Format("chat.0035", Truncate(question, 120), Truncate(answerText, 200));
             var importance = hasSources ? 0.7 : 0.5;
             await _memory.AddAsync(new MemoryItem
             {
@@ -544,10 +576,13 @@ public sealed partial class ChatViewModel : ViewModelBase
     {
         AgentMode.ReAct => "ReAct",
         AgentMode.PlanAndSolve => "Plan-and-Solve",
-        _ => "直接回答"
+        _ => Texts.Get("chat.0036")
     };
 
-    /// <summary>原有单次 RAG 路径：检索一次 → 单轮流式生成。</summary>
+    /// <summary>
+    /// 直接回答路径：检索一次知识库后交给编排器，模型可按需调用 time / web_search /
+    /// memory / search；不生成推理轨迹，答案仍以流式片段写入气泡。
+    /// </summary>
     private async Task<(System.Text.StringBuilder Text, IReadOnlyList<SearchResult> Context)> RunDirectAsync(
         string question, IReadOnlyList<ChatMessage> history, Core.Abstractions.IInferenceEngine engine,
         CancellationToken token, ChatBubbleViewModel answer, string memoryPrompt = "")
@@ -571,38 +606,70 @@ public sealed partial class ChatViewModel : ViewModelBase
             {
                 context = Array.Empty<SearchResult>();
                 await Dispatcher.UIThread.InvokeAsync(() =>
-                    RetrievalSummary = $"知识库检索失败：{ex.Message}（按通用知识回答）");
+                    RetrievalSummary = Texts.Format("chat.0037", ex.Message));
             }
             _hasRetrieved = true;
             await Dispatcher.UIThread.InvokeAsync(() => UpdateRetrievalSummary(context));
         }
 
         await Dispatcher.UIThread.InvokeAsync(() => answer.Sources = FormatSources(BuildCitations(context)));
-        var text = new System.Text.StringBuilder();
-        var request = new ChatRequest
+        var request = new AgentRequest
         {
-            Question = question, History = history, Context = context,
-            SystemPrompt = string.IsNullOrWhiteSpace(memoryPrompt) ? null : memoryPrompt
+            Question = question,
+            History = history,
+            Mode = AgentMode.Direct,
+            KnowledgeBaseId = SelectedKnowledgeBase?.Id,
+            UseKnowledgeBase = UseKnowledgeBase,
+            UseMemory = _config.MemoryEnabled,
+            UseTime = _config.ToolTimeEnabled,
+            UseWebSearch = _config.ToolWebSearchEnabled,
+            UseIpLookup = _config.ToolIpLookupEnabled,
+            UseWeather = _config.ToolWeatherEnabled,
+            MemoryPrompt = memoryPrompt,
+            PreloadedContext = context,
+            EnableMqe = _config.RetrievalMqeEnabled,
+            EnableHyde = _config.RetrievalHydeEnabled,
+            TopK = 5
         };
-        await foreach (var piece in engine.GenerateAsync(request, token).ConfigureAwait(true))
+
+        var text = new System.Text.StringBuilder();
+        await foreach (var ev in _agent.RunAsync(request, engine, token).ConfigureAwait(true))
         {
             token.ThrowIfCancellationRequested();
-            text.Append(piece);
-            var snapshot = text.ToString();
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            switch (ev)
             {
-                answer.Content = snapshot;
-                answer.IsPending = false;
-            });
+                case AgentStatus status:
+                    if (status.Message.StartsWith(Texts.Get("chat.0038"), StringComparison.Ordinal))
+                        await Dispatcher.UIThread.InvokeAsync(() => Hint = status.Message);
+                    break;
+
+                case AgentAnswerDelta delta:
+                    text.Append(delta.Delta);
+                    var snapshot = text.ToString();
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        answer.Content = snapshot;
+                        answer.IsPending = false;
+                    });
+                    break;
+
+                case AgentFinished finished:
+                    // 编排器已把答案分片送出，这里以最终结果校正文本与来源
+                    text.Clear();
+                    text.Append(finished.Result.Answer);
+                    context = finished.Result.Context;
+                    break;
+            }
         }
-        if (text.Length == 0)
+
+        await Dispatcher.UIThread.InvokeAsync(() =>
         {
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                answer.Content = "（未收到回答内容）";
-                answer.IsPending = false;
-            });
-        }
+            answer.Content = text.Length > 0 ? text.ToString() : Texts.Get("chat.0039");
+            answer.Sources = FormatSources(BuildCitations(context));
+            answer.IsPending = false;
+            UpdateRetrievalSummary(context);
+            if (Hint.StartsWith(Texts.Get("chat.0040"), StringComparison.Ordinal)) Hint = "";
+        });
         return (text, context);
     }
 
@@ -620,6 +687,10 @@ public sealed partial class ChatViewModel : ViewModelBase
             KnowledgeBaseId = SelectedKnowledgeBase?.Id,
             UseKnowledgeBase = UseKnowledgeBase,
             UseMemory = _config.MemoryEnabled,
+            UseTime = _config.ToolTimeEnabled,
+            UseWebSearch = _config.ToolWebSearchEnabled,
+            UseIpLookup = _config.ToolIpLookupEnabled,
+            UseWeather = _config.ToolWeatherEnabled,
             MemoryPrompt = memoryPrompt,
             EnableMqe = _config.RetrievalMqeEnabled,
             EnableHyde = _config.RetrievalHydeEnabled,
@@ -686,7 +757,7 @@ public sealed partial class ChatViewModel : ViewModelBase
             answer.IsPending = false;
             answer.Sources = FormatSources(BuildCitations(context));
             if (text.Length == 0)
-                answer.Content = "（未收到回答内容）";
+                answer.Content = Texts.Get("chat.0041");
         });
         return (text, context, steps);
     }
@@ -698,7 +769,7 @@ public sealed partial class ChatViewModel : ViewModelBase
         var sources = context.Select(r =>
         {
             var loc = string.IsNullOrWhiteSpace(r.Chunk.SourceLocation) ? "" : $"（{r.Chunk.SourceLocation}）";
-            return $"{r.Chunk.DocumentName ?? "文档"}{loc}";
+            return Texts.Format("chat.0042", r.Chunk.DocumentName ?? Texts.Get("common.defaultDocument"), loc);
         }).Distinct().ToArray();
         return JsonSerializer.Serialize(sources,
             new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
@@ -737,7 +808,7 @@ public sealed partial class ChatViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => Hint = $"保存消息失败：{ex.Message}");
+            await Dispatcher.UIThread.InvokeAsync(() => Hint = Texts.Format("chat.0043", ex.Message));
         }
     }
 
@@ -774,7 +845,7 @@ public sealed partial class ChatViewModel : ViewModelBase
 
     private async Task AutoTitleAsync(ConversationItemViewModel item, string question)
     {
-        if (!string.Equals(item.Title, "新对话", StringComparison.Ordinal)) return;
+        if (!string.Equals(item.Title, Texts.Get("chat.0044"), StringComparison.Ordinal)) return;
         var title = question.Length > 24 ? question[..24] + "…" : question;
         item.Title = title;
         var conversation = new Conversation
@@ -802,7 +873,7 @@ public sealed partial class ChatViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => Hint = $"清空失败：{ex.Message}");
+            await Dispatcher.UIThread.InvokeAsync(() => Hint = Texts.Format("chat.0045", ex.Message));
         }
     }
 
@@ -826,7 +897,7 @@ public sealed partial class ConversationItemViewModel : ViewModelBase
     [ObservableProperty] private bool isSelected;
 
     public string UpdatedText => UpdatedAt.ToString("MM-dd HH:mm");
-    public string EngineText => EngineKind == EngineKind.Local ? "本地" : "在线";
+    public string EngineText => EngineKind == EngineKind.Local ? Texts.Get("chat.0046") : Texts.Get("chat.0047");
 
     [RelayCommand]
     private void Select() => Owner?.SelectConversation(this);

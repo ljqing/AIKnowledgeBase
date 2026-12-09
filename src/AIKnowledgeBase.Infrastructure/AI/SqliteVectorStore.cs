@@ -4,6 +4,7 @@ using AIKnowledgeBase.Core.Abstractions;
 using AIKnowledgeBase.Core.Models;
 using AIKnowledgeBase.Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
+using AIKnowledgeBase.Core;
 
 /// <summary>
 /// 纯托管向量存储：向量以 float BLOB 存入 Chunks.Vector 列，检索时在内存计算余弦相似度。
@@ -23,7 +24,7 @@ public sealed class SqliteVectorStore : IVectorStore
     {
         if (chunks.Count == 0) return;
         if (vectors.Count != chunks.Count)
-            throw new ArgumentException("向量数量与片段数量不一致");
+            throw new ArgumentException(Texts.Get("sqlitevector.0238"));
 
         await using var tx = (SqliteTransaction)_db.Connection.BeginTransaction();
         for (var i = 0; i < chunks.Count; i++)

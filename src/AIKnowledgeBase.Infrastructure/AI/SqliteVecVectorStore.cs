@@ -5,6 +5,7 @@ using AIKnowledgeBase.Core.Abstractions;
 using AIKnowledgeBase.Core.Models;
 using AIKnowledgeBase.Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
+using AIKnowledgeBase.Core;
 
 /// <summary>
 /// 本地向量数据库：基于 sqlite-vec（vec0 虚拟表）的精确 KNN 检索。
@@ -48,7 +49,7 @@ public sealed class SqliteVecVectorStore : IVectorStore
     {
         if (chunks.Count == 0) return;
         if (vectors.Count != chunks.Count)
-            throw new ArgumentException("向量数量与片段数量不一致");
+            throw new ArgumentException(Texts.Get("sqlitevecvector.0239"));
 
         // 原始向量始终写回 Chunks.Vector：可供迁移、重建索引以及降级路径使用。
         await _fallback.UpsertAsync(chunks, vectors, ct);

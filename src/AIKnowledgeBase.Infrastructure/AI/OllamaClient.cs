@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using AIKnowledgeBase.Core.Models;
+using AIKnowledgeBase.Core;
 
 /// <summary>
 /// Ollama HTTP API 薄封装：模型列表、流式拉取、删除。
@@ -95,7 +96,7 @@ public sealed class OllamaClient
             var root = doc.RootElement;
 
             if (root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.String)
-                throw new InvalidOperationException($"Ollama 拉取失败: {error.GetString()}");
+                throw new InvalidOperationException(Texts.Format("ollama.0204", error.GetString()));
 
             var status = root.TryGetProperty("status", out var s) ? s.GetString() ?? string.Empty : string.Empty;
             var completed = root.TryGetProperty("completed", out var c) && c.TryGetInt64(out var cv) ? cv : 0;
@@ -144,7 +145,7 @@ public sealed class OllamaClient
         if (!response.IsSuccessStatusCode)
         {
             var body = await response.Content.ReadAsStringAsync(ct);
-            throw new HttpRequestException($"Ollama 对话失败（{(int)response.StatusCode}）：{body}");
+            throw new HttpRequestException(Texts.Format("ollama.0205", (int)response.StatusCode, body));
         }
 
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
@@ -160,7 +161,7 @@ public sealed class OllamaClient
             var root = doc.RootElement;
 
             if (root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.String)
-                throw new InvalidOperationException($"Ollama 对话失败: {error.GetString()}");
+                throw new InvalidOperationException(Texts.Format("ollama.0206", error.GetString()));
 
             if (root.TryGetProperty("message", out var message) &&
                 message.TryGetProperty("content", out var c) &&
@@ -224,7 +225,7 @@ public sealed class OllamaClient
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
         using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
         if (!doc.RootElement.TryGetProperty("embeddings", out var arr) || arr.ValueKind != JsonValueKind.Array)
-            throw new InvalidOperationException("Ollama /api/embed 未返回 embeddings");
+            throw new InvalidOperationException(Texts.Get("ollama.0207"));
 
         var result = new float[arr.GetArrayLength()][];
         var i = 0;

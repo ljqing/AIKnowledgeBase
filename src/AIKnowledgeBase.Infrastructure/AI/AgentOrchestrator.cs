@@ -4,32 +4,31 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using AIKnowledgeBase.Core.Abstractions;
 using AIKnowledgeBase.Core.Models;
-using AIKnowledgeBase.Infrastructure.Memory;
-
+using AIKnowledgeBase.Core;
 /// <summary>
 /// 多轮 Agent 编排器。ReAct 与 Plan-and-Solve 共用同一循环：
-/// 推理一轮 → 解析出 Action 则检索知识库或记忆 → 把 Observation 作为下一轮输入 → 直到给出 Answer。
+/// 推理一轮 → 解析出 Action 则交给 IToolManager 统一执行 → 把 Observation 作为下一轮输入 → 直到给出 Answer。
 /// 每轮以事件流输出结构化步骤，UI 可实时渲染轨迹。
 /// </summary>
 public sealed class AgentOrchestrator : IAgentOrchestrator
 {
-    private readonly IRetrievalService _retrieval;
-    private readonly IMemoryManager _memory;
-    private readonly MemoryTool _memoryTool;
+    private readonly IToolManager _tools;
 
-    public AgentOrchestrator(IRetrievalService retrieval, IMemoryManager? memory = null)
-    {
-        _retrieval = retrieval;
-        _memory = memory ?? new MemoryManager(new SqliteMemoryStore(
-            new AIKnowledgeBase.Infrastructure.Persistence.AppDbContext(":memory:")));
-        _memoryTool = new MemoryTool(_memory);
-    }
+    public AgentOrchestrator(IToolManager tools) => _tools = tools;
 
     public async IAsyncEnumerable<AgentEvent> RunAsync(
         AgentRequest request,
         IInferenceEngine engine,
         [EnumeratorCancellation] CancellationToken ct)
     {
+        // 直接回答也走同一套工具循环，但不输出推理轨迹，答案以流式片段给出
+        if (request.Mode == AgentMode.Direct)
+        {
+            await foreach (var ev in RunDirectWithToolsAsync(request, engine, ct).ConfigureAwait(false))
+                yield return ev;
+            yield break;
+        }
+
         var workingHistory = new List<ChatMessage>(request.History);
         var collected = new Dictionary<Guid, SearchResult>();
         var nextQuestion = request.Question;
@@ -37,24 +36,24 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
         var stepId = 1;
 
         yield return new AgentStatus(
-            request.Mode == AgentMode.ReAct ? "ReAct 推理开始" : "Plan-and-Solve 规划开始");
+            request.Mode == AgentMode.ReAct ? Texts.Get("agentorchestrator.0153") : Texts.Get("agentorchestrator.0154"));
 
         for (var round = 1; round <= request.MaxRounds; round++)
         {
             if (ct.IsCancellationRequested)
             {
-                yield return MakeErrorStep(ref stepId, round, "[已停止生成]");
+                yield return MakeErrorStep(ref stepId, round, Texts.Get("agentorchestrator.0155"));
                 yield break;
             }
 
-            var system = AgentPrompts.BuildSystemPrompt(request.Mode, request.UseKnowledgeBase,
-                hasMemory: request.UseMemory);
+            var system = AgentPrompts.BuildSystemPrompt(request.Mode,
+                _tools.BuildPrompt(request, direct: false), _tools.AnyEnabled(request));
             if (!string.IsNullOrWhiteSpace(request.MemoryPrompt))
                 system = request.MemoryPrompt + "\n\n" + system;
             if (round > 1 && lastActionWasEmpty)
-                system += "\n\n注意：上一轮检索没有命中任何资料，请不要再次检索，直接基于已有信息给出最终 Answer。";
+                system += Texts.Get("agentorchestrator.0156");
             if (round == request.MaxRounds)
-                system += "\n\n注意：这是最后一轮，请立即给出 Answer，不要再输出 Action。";
+                system += Texts.Get("agentorchestrator.0157");
 
             var chatRequest = new ChatRequest
             {
@@ -76,11 +75,11 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
             }
             catch (OperationCanceledException)
             {
-                generationError = "[已停止生成]";
+                generationError = Texts.Get("agentorchestrator.0158");
             }
             catch (Exception ex)
             {
-                generationError = $"推理失败：{ex.Message}";
+                generationError = Texts.Format("agentorchestrator.0159", ex.Message);
             }
             if (generationError is not null)
             {
@@ -98,7 +97,7 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
             workingHistory.Add(new ChatMessage
             {
                 Role = MessageRole.Assistant,
-                Content = string.IsNullOrWhiteSpace(output.RawText) ? "（无输出）" : output.RawText.Trim()
+                Content = string.IsNullOrWhiteSpace(output.RawText) ? Texts.Get("agentorchestrator.0160") : output.RawText.Trim()
             });
 
             if (output.Answer is { Length: > 0 })
@@ -114,37 +113,20 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
             }
 
             var action = output.Action;
-            if (action is not null && request.UseKnowledgeBase &&
-                action.ToolName.Equals("search", StringComparison.OrdinalIgnoreCase))
+            if (action is not null && _tools.IsEnabled(action.ToolName, request))
             {
-                yield return new AgentStatus($"第 {round} 轮：检索知识库「{action.Input}」");
-                IReadOnlyList<SearchResult> hits;
-                string? retrievalError = null;
-                try
-                {
-                    var scope = new RetrievalScope
-                    {
-                        KnowledgeBaseIds = request.KnowledgeBaseId is { } id
-                            ? new[] { id } : Array.Empty<Guid>(),
-                        TopK = request.TopK,
-                        EnableMqe = request.EnableMqe,
-                        EnableHyde = request.EnableHyde
-                    };
-                    hits = await _retrieval.RetrieveAsync(action.Input, scope, ct).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    hits = Array.Empty<SearchResult>();
-                    retrievalError = ex.Message;
-                }
-                if (retrievalError is not null)
-                    yield return new AgentStatus($"检索失败：{retrievalError}");
+                yield return new AgentStatus(
+                    Texts.Format("agentorchestrator.0161", round, _tools.StatusText(action.ToolName, action.Input)));
+                var toolResult = await _tools.ExecuteAsync(action, request, ct).ConfigureAwait(false);
+                if (toolResult.Failed)
+                    yield return new AgentStatus(toolResult.Observation);
 
-                foreach (var hit in hits)
+                foreach (var hit in toolResult.Sources)
                     collected.TryAdd(hit.Chunk.Id, hit);
+                if (toolResult.IsRetrieval)
+                    lastActionWasEmpty = toolResult.Sources.Count == 0;
 
-                lastActionWasEmpty = hits.Count == 0;
-                var observationText = AgentPrompts.FormatObservation(hits);
+                var observationText = toolResult.Observation;
                 var observation = new AgentStep
                 {
                     Id = stepId++, Kind = AgentStepKind.Observation, Round = round,
@@ -155,40 +137,21 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
 
                 nextQuestion =
                     "Observation:\n" + observationText +
-                    "\n\n请基于以上观察继续推理，输出下一步（Thought / Step / Action）或最终 Answer。";
-                continue;
-            }
-
-            if (action is not null && request.UseMemory &&
-                action.ToolName.Equals("memory", StringComparison.OrdinalIgnoreCase))
-            {
-                yield return new AgentStatus($"第 {round} 轮：操作记忆");
-                var observationText = await _memoryTool.ExecuteCombinedAsync(action.Input, ct)
-                    .ConfigureAwait(false);
-                var observation = new AgentStep
-                {
-                    Id = stepId++, Kind = AgentStepKind.Observation, Round = round,
-                    Text = observationText, IsStreaming = false
-                };
-                yield return new AgentStepAdded(observation);
-                yield return new AgentStepFinished(observation.Id);
-                nextQuestion =
-                    "Observation:\n" + observationText +
-                    "\n\n请基于以上观察继续推理，输出下一步（Thought / Step / Action）或最终 Answer。";
+                    Texts.Get("agentorchestrator.0162");
                 continue;
             }
 
             // 没有 Action 也没有 Answer：模型只输出了思考或计划，提示它继续
-            yield return new AgentStatus($"第 {round} 轮：继续推理");
-            nextQuestion = "请继续你的推理，输出下一步（Thought / Step / Action）或最终 Answer。";
+            yield return new AgentStatus(Texts.Format("agentorchestrator.0163", round));
+            nextQuestion = Texts.Get("agentorchestrator.0164");
         }
 
         // 轮数用尽仍未给出 Answer：兜底，避免空回答
         var fallback = collected.Count > 0
-            ? "已达到最大推理轮数。基于已检索到的资料，总结如下：\n\n" +
+            ? Texts.Get("agentorchestrator.0165") +
               string.Join("\n\n", collected.Values.Take(5).Select(r =>
                   $"- {r.Chunk.DocumentName}：{Truncate(r.Chunk.Content, 160)}"))
-            : "已达到最大推理轮数，且未获得足够资料。请换一种提问方式或先导入相关文档。";
+            : Texts.Get("agentorchestrator.0166");
 
         var fallbackStep = new AgentStep
         {
@@ -203,6 +166,147 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
             Steps = new[] { fallbackStep },
             Context = collected.Values.ToList()
         });
+    }
+
+    /// <summary>
+    /// 直接回答模式：保留"输入即自动检索"与流式输出，同时按需调用 time / web_search /
+    /// memory / search 工具。模型不输出推理轨迹，Observation 回灌后继续生成答案。
+    /// </summary>
+    private async IAsyncEnumerable<AgentEvent> RunDirectWithToolsAsync(
+        AgentRequest request,
+        IInferenceEngine engine,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        var workingHistory = new List<ChatMessage>(request.History);
+        var collected = new Dictionary<Guid, SearchResult>();
+        if (request.PreloadedContext is { Count: > 0 })
+            foreach (var hit in request.PreloadedContext)
+                collected.TryAdd(hit.Chunk.Id, hit);
+
+        var nextQuestion = request.Question;
+        var maxRounds = Math.Max(1, Math.Min(request.MaxRounds, 4));
+        yield return new AgentStatus(_tools.AnyEnabled(request)
+            ? Texts.Get("agentorchestrator.0167") : Texts.Get("agentorchestrator.0168"));
+
+        for (var round = 1; round <= maxRounds; round++)
+        {
+            if (ct.IsCancellationRequested)
+            {
+                yield return new AgentAnswerDelta(Texts.Get("agentorchestrator.0169"));
+                yield break;
+            }
+
+            var system = AgentPrompts.BuildDirectSystemPrompt(
+                _tools.BuildPrompt(request, direct: true), _tools.AnyEnabled(request));
+            if (!string.IsNullOrWhiteSpace(request.MemoryPrompt))
+                system = request.MemoryPrompt + "\n\n" + system;
+            if (round == maxRounds)
+                system += Texts.Get("agentorchestrator.0170");
+
+            var chatRequest = new ChatRequest
+            {
+                Question = nextQuestion,
+                History = workingHistory,
+                Context = round == 1
+                    ? request.PreloadedContext ?? Array.Empty<SearchResult>()
+                    : Array.Empty<SearchResult>(), // 后续轮次的资料经 Observation 注入
+                SystemPrompt = system
+            };
+
+            var raw = new StringBuilder();
+            string? generationError = null;
+            try
+            {
+                await foreach (var token in engine.GenerateAsync(chatRequest, ct).ConfigureAwait(false))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    raw.Append(token);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                generationError = Texts.Get("agentorchestrator.0171");
+            }
+            catch (Exception ex)
+            {
+                generationError = Texts.Format("agentorchestrator.0172", ex.Message);
+            }
+
+            if (generationError is not null)
+            {
+                yield return new AgentAnswerDelta(generationError);
+                yield return new AgentFinished(new AgentResult
+                {
+                    Answer = generationError,
+                    Steps = Array.Empty<AgentStep>(),
+                    Context = collected.Values.ToList()
+                });
+                yield break;
+            }
+
+            var rawText = raw.ToString();
+            var output = AgentOutputParser.ParseDirect(rawText, round);
+            workingHistory.Add(new ChatMessage
+            {
+                Role = MessageRole.Assistant,
+                Content = string.IsNullOrWhiteSpace(rawText) ? Texts.Get("agentorchestrator.0173") : rawText.Trim()
+            });
+
+            var action = output.Action;
+            if (action is not null && _tools.IsEnabled(action.ToolName, request))
+            {
+                yield return new AgentStatus(_tools.StatusText(action.ToolName, action.Input));
+                var toolResult = await _tools.ExecuteAsync(action, request, ct).ConfigureAwait(false);
+                foreach (var hit in toolResult.Sources)
+                    collected.TryAdd(hit.Chunk.Id, hit);
+                var observationText = toolResult.Observation;
+                nextQuestion =
+                    "Observation:\n" + observationText +
+                    Texts.Get("agentorchestrator.0174");
+                continue;
+            }
+
+            if (action is not null)
+            {
+                // 模型想用的工具未开启：提示改走已有信息，避免把 Action 原文当答案
+                nextQuestion = Texts.Get("agentorchestrator.0175");
+                continue;
+            }
+
+            // 未调用工具：把本轮输出作为最终答案流式送出
+            var finalAnswer = output.Answer ?? rawText.Trim();
+            if (finalAnswer.Length == 0) finalAnswer = Texts.Get("agentorchestrator.0176");
+            foreach (var chunk in Split(finalAnswer, 16))
+                yield return new AgentAnswerDelta(chunk);
+
+            yield return new AgentFinished(new AgentResult
+            {
+                Answer = finalAnswer,
+                Steps = Array.Empty<AgentStep>(),
+                Context = collected.Values.ToList()
+            });
+            yield break;
+        }
+
+        var fallback = collected.Count > 0
+            ? Texts.Get("agentorchestrator.0177") +
+              string.Join("\n\n", collected.Values.Take(5).Select(r =>
+                  $"- {r.Chunk.DocumentName}：{Truncate(r.Chunk.Content, 160)}"))
+            : Texts.Get("agentorchestrator.0178");
+        foreach (var chunk in Split(fallback, 16))
+            yield return new AgentAnswerDelta(chunk);
+        yield return new AgentFinished(new AgentResult
+        {
+            Answer = fallback,
+            Steps = Array.Empty<AgentStep>(),
+            Context = collected.Values.ToList()
+        });
+    }
+
+    private static IEnumerable<string> Split(string text, int size)
+    {
+        for (var i = 0; i < text.Length; i += size)
+            yield return text.Substring(i, Math.Min(size, text.Length - i));
     }
 
     /// <summary>把一轮解析出的步骤以分片 delta 发出，制造打字机效果。</summary>

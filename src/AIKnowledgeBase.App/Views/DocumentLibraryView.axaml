@@ -2,7 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:AIKnowledgeBase.App.ViewModels"
              x:Class="AIKnowledgeBase.App.Views.DocumentLibraryView"
-             x:DataType="vm:DocumentLibraryViewModel">
+             x:DataType="vm:DocumentLibraryViewModel" xmlns:svc="using:AIKnowledgeBase.App.Services">
 
     <Grid RowDefinitions="Auto,*,Auto" Margin="18,16,18,14">
 
@@ -11,7 +11,7 @@
                 Background="{DynamicResource BackgroundSurfaceBrush}"
                 BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
             <Grid ColumnDefinitions="Auto,110,Auto,Auto" ColumnSpacing="6" VerticalAlignment="Center">
-                <TextBlock Grid.Column="0" Text="库" FontSize="11"
+                <TextBlock Grid.Column="0" Text="{svc:Text xaml.0025}" FontSize="11"
                            VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
                 <ComboBox Grid.Column="1" ItemsSource="{Binding KnowledgeBases}"
                           SelectedItem="{Binding SelectedKnowledgeBase, Mode=TwoWay}"
@@ -23,10 +23,10 @@
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                 </ComboBox>
-                <Button Grid.Column="2" Content="刷新" Command="{Binding RefreshCommand}"
+                <Button Grid.Column="2" Content="{svc:Text xaml.0026}" Command="{Binding RefreshCommand}"
                         Padding="6,5" FontSize="10" Background="Transparent"
                         Foreground="{DynamicResource TextSecondaryBrush}"/>
-                <Button Grid.Column="3" Content="＋ 导入" x:Name="ImportButton"
+                <Button Grid.Column="3" Content="{svc:Text xaml.0027}" x:Name="ImportButton"
                         Padding="8,5" FontSize="10"
                         Background="{DynamicResource BrandBrush}"
                         Foreground="{DynamicResource BrandForegroundBrush}"/>
@@ -55,11 +55,11 @@
                                                TextTrimming="CharacterEllipsis"/>
                                 </StackPanel>
                                 <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
-                                    <Button Content="重建索引" Command="{Binding ReindexCommand}"
+                                    <Button Content="{svc:Text xaml.0028}" Command="{Binding ReindexCommand}"
                                             IsVisible="{Binding CanReindex}"
                                             Padding="10,5" FontSize="10" Background="Transparent"
                                             Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                    <Button Content="删除" Command="{Binding DeleteCommand}"
+                                    <Button Content="{svc:Text xaml.0029}" Command="{Binding DeleteCommand}"
                                             Padding="10,5" FontSize="10" Background="Transparent"
                                             Foreground="{DynamicResource DangerBrush}"/>
                                 </StackPanel>
