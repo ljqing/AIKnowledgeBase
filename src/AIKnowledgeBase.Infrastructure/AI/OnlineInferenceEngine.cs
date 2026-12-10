@@ -18,14 +18,16 @@ public sealed class OnlineInferenceEngine : IInferenceEngine
 {
     private readonly OnlineApiService _api;
     private readonly HttpClient _http;
+    private readonly IAppLogger _log;
 
     public EngineKind Kind => EngineKind.Online;
 
     /// <param name="http">可注入以便测试替换传输层；生产由 DI 提供默认实例。</param>
-    public OnlineInferenceEngine(OnlineApiService api, HttpClient? http = null)
+    public OnlineInferenceEngine(OnlineApiService api, HttpClient? http = null, IAppLogger? logger = null)
     {
         _api = api;
         _http = http ?? new HttpClient();
+        _log = logger ?? NullAppLogger.Instance;
     }
 
     public async IAsyncEnumerable<string> GenerateAsync(
@@ -38,6 +40,7 @@ public sealed class OnlineInferenceEngine : IInferenceEngine
         if (string.IsNullOrWhiteSpace(config.DefaultModel))
             throw new InvalidOperationException(Texts.Get("onlineinference.0222"));
 
+        _log.Info("Inference", Texts.Format("log.inference.start", config.DefaultModel));
         var messages = BuildMessages(request);
         var payload = JsonSerializer.Serialize(new
         {
@@ -57,6 +60,7 @@ public sealed class OnlineInferenceEngine : IInferenceEngine
         if (!resp.IsSuccessStatusCode)
         {
             var body = await resp.Content.ReadAsStringAsync(ct);
+            _log.Error("Inference", Texts.Format("log.inference.http", (int)resp.StatusCode));
             throw new HttpRequestException(
                 Texts.Format("onlineinference.0223", (int)resp.StatusCode, ExtractError(body)));
         }

@@ -48,6 +48,18 @@ public sealed record RetrievalScope
     public bool EnableHyde { get; init; }
     /// <summary>候选池放大倍数，扩展检索时按此倍数取候选再融合。</summary>
     public int CandidatePoolMultiplier { get; init; } = 4;
+
+    /// <summary>
+    /// 常规检索零命中时是否启动降级阶梯（放宽门槛 + 双路召回融合 + 查询精简）。
+    /// 默认开启；显式设为 false 可保留旧的"零命中即空"行为。
+    /// </summary>
+    public bool AllowFallback { get; init; } = true;
+
+    /// <summary>降级阶梯使用的最低分数；null 表示用检索器默认值。</summary>
+    public double? RelaxedMinScore { get; init; }
+
+    /// <summary>降级阶梯是否允许借用查询扩展器生成额外查询（有 LLM 调用成本）。默认开启。</summary>
+    public bool AllowAutoExpansion { get; init; } = true;
 }
 
 public sealed record ChatRequest

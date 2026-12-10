@@ -89,6 +89,48 @@ public class AgentOrchestratorTests
     }
 
     [Fact]
+    public async Task Orchestrator_StepText_NotDuplicatedBetweenAddedAndDelta()
+    {
+        // 回归：Added 事件若携带 step 引用，delta 累加后 UI 再叠加会显示成两遍（ip()ip()）。
+        const string actionLine = "Action: ip()";
+        var engine = new ScriptedEngine(
+            $"Thought: 需要查询\n{actionLine}",
+            "Answer: 完成");
+        var orchestrator = new AgentOrchestrator(MakeTools(new RecordingRetrieval()));
+
+        var events = new List<AgentEvent>();
+        await foreach (var e in orchestrator.RunAsync(new AgentRequest
+        {
+            Question = "查一下 IP",
+            History = Array.Empty<ChatMessage>(),
+            Mode = AgentMode.ReAct,
+            UseKnowledgeBase = false
+        }, engine, CancellationToken.None))
+            events.Add(e);
+
+        var added = events.OfType<AgentStepAdded>()
+            .Where(a => a.Step.Kind == AgentStepKind.Thought || a.Step.Kind == AgentStepKind.Action)
+            .ToList();
+        Assert.NotEmpty(added);
+        // Added 必须是初始空快照，完整文本由 delta 逐步送达；两者都不能为空串以外的重复
+        foreach (var a in added)
+            Assert.Equal("", a.Step.Text);
+
+        var deltas = events.OfType<AgentStepDelta>().ToList();
+        Assert.NotEmpty(deltas);
+        foreach (var a in added)
+        {
+            // delta 拼接后恰好是原文一次，UI 从空快照叠加才不会出现 ip()ip()
+            var joined = string.Concat(deltas.Where(d => d.StepId == a.Step.Id).Select(d => d.Delta));
+            Assert.False(string.IsNullOrEmpty(joined));
+            Assert.DoesNotContain(joined + joined, joined);
+        }
+        var actionAdded = added.Single(a => a.Step.Kind == AgentStepKind.Action);
+        var actionText = string.Concat(deltas.Where(d => d.StepId == actionAdded.Step.Id).Select(d => d.Delta));
+        Assert.Equal("ip()", actionText);
+    }
+
+    [Fact]
     public async Task Orchestrator_RespectsMaxRounds_WhenNoAnswer()
     {
         var engine = new ScriptedEngine(Enumerable.Repeat(
@@ -242,6 +284,80 @@ public class AgentOrchestratorTests
         var finished = events.OfType<AgentFinished>().Single();
         Assert.Contains(finished.Result.Context, r => r.Chunk.Content == "预加载资料");
         Assert.Contains(finished.Result.Context, r => r.Chunk.Content.Contains("Avalonia"));
+    }
+
+    [Fact]
+    public async Task Orchestrator_Direct_TimeTool_DropsIrrelevantPreloadedSources()
+    {
+        // 时间问题由 time 工具作答；预加载的知识库弱命中不应冒充引用来源。
+        var engine = new ScriptedEngine(
+            "Action: time()",
+            "距离过年还有 58 天。");
+        IReadOnlyList<SearchResult> preloaded = new[]
+        {
+            new SearchResult
+            {
+                Score = 0.2,
+                Chunk = new TextChunk
+                {
+                    Id = Guid.NewGuid(), DocumentId = Guid.NewGuid(),
+                    KnowledgeBaseId = Guid.NewGuid(), Content = "春节的由来",
+                    TokenCount = 10, DocumentName = "初见中国.pdf"
+                }
+            }
+        };
+        var orchestrator = new AgentOrchestrator(MakeTools(new RecordingRetrieval()));
+
+        var events = new List<AgentEvent>();
+        await foreach (var e in orchestrator.RunAsync(new AgentRequest
+        {
+            Question = "还有多少天过年？",
+            History = Array.Empty<ChatMessage>(),
+            Mode = AgentMode.Direct,
+            UseKnowledgeBase = true,
+            UseTime = true,
+            PreloadedContext = preloaded
+        }, engine, CancellationToken.None))
+            events.Add(e);
+
+        var finished = events.OfType<AgentFinished>().Single();
+        Assert.Empty(finished.Result.Context);
+        Assert.Contains(engine.Contexts[0], r => r.Chunk.Content == "春节的由来"); // 首轮仍把资料交给模型参考
+    }
+
+    [Fact]
+    public async Task Orchestrator_Direct_NoTool_KeepsPreloadedSources()
+    {
+        // 未调用任何工具、直接依据预加载资料作答时，来源应保留。
+        var engine = new ScriptedEngine("Answer: 根据资料，春节在二月。");
+        IReadOnlyList<SearchResult> preloaded = new[]
+        {
+            new SearchResult
+            {
+                Score = 0.8,
+                Chunk = new TextChunk
+                {
+                    Id = Guid.NewGuid(), DocumentId = Guid.NewGuid(),
+                    KnowledgeBaseId = Guid.NewGuid(), Content = "春节在二月",
+                    TokenCount = 10, DocumentName = "初见中国.pdf"
+                }
+            }
+        };
+        var orchestrator = new AgentOrchestrator(MakeTools(new RecordingRetrieval()));
+
+        var events = new List<AgentEvent>();
+        await foreach (var e in orchestrator.RunAsync(new AgentRequest
+        {
+            Question = "春节在几月？",
+            History = Array.Empty<ChatMessage>(),
+            Mode = AgentMode.Direct,
+            UseKnowledgeBase = true,
+            PreloadedContext = preloaded
+        }, engine, CancellationToken.None))
+            events.Add(e);
+
+        var finished = events.OfType<AgentFinished>().Single();
+        Assert.Contains(finished.Result.Context, r => r.Chunk.Content == "春节在二月");
     }
 
     [Fact]

@@ -12,6 +12,7 @@ using AIKnowledgeBase.Infrastructure.Persistence;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
 using AIKnowledgeBase.Core;
 
 /// <summary>对话页：会话列表持久化 + 本地 Ollama / 在线 API 引擎切换 + 流式输出。</summary>
@@ -28,9 +29,21 @@ public sealed partial class ChatViewModel : ViewModelBase
     private readonly MemoryTool _memoryTool;
     private readonly AppConfig _config;
     private readonly string _localModel;
+    private readonly IAppLogger _log;
+    private readonly IEngineHealthService _health;
     private CancellationTokenSource? _activeCts;
     private bool _suppressSelection;
     private bool _hasRetrieved;
+    private EngineHealthReport? _healthReport;
+    private bool _healthCheckInFlight;
+    private bool _autoSwitching;
+    private bool _autoFallbackNoted;
+    private bool _runtimeFallback;
+    private EngineKind? _runtimeFallbackKind;
+    /// <summary>上次探测用的在线配置，语言切换时用它在内存里重放状态卡，不再联网。</summary>
+    private ProviderConfig? _lastProviderConfig;
+    /// <summary>上次检索的上下文，语言切换时据此重算检索摘要。</summary>
+    private IReadOnlyList<SearchResult> _lastRetrievalContext = Array.Empty<SearchResult>();
 
     public ObservableCollection<ConversationItemViewModel> Conversations { get; } = new();
     public ObservableCollection<ChatBubbleViewModel> Messages { get; } = new();
@@ -48,6 +61,25 @@ public sealed partial class ChatViewModel : ViewModelBase
     private string engineLabel = Texts.Get("chat.0002");
     [ObservableProperty] private string hint = "";
     [ObservableProperty] private string onlineSummary = "";
+
+    // ---- 引擎连通性三态：检测中 / 就绪 / 不可用 ----
+    [ObservableProperty] private bool isEngineChecking = true;
+    [ObservableProperty] private bool isEngineReady;
+    [ObservableProperty] private bool isEngineFailed;
+    [ObservableProperty] private string engineStatusText = Texts.Get("chat.engine.checking");
+    [ObservableProperty] private string engineErrorText = "";
+
+    /// <summary>本地 Ollama 单独不可用时，即使已自动切到在线也要用红色提示。</summary>
+    [ObservableProperty] private bool isLocalUnavailable;
+    [ObservableProperty] private string localIssueText = "";
+
+    /// <summary>两侧引擎都连不上时禁用对话输入。</summary>
+    public bool CanChat => !IsEngineFailed;
+
+    /// <summary>不可用时输入框占位文案改为提示，避免用户以为能发消息。</summary>
+    public string InputPlaceholder => IsEngineFailed
+        ? Texts.Get("chat.input.disabled")
+        : Texts.Get("xaml.0021");
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ConfigSummary))]
     private bool useKnowledgeBase = true;
@@ -60,6 +92,9 @@ public sealed partial class ChatViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ConfigToggleText))]
     private bool isConfigCollapsed;
+
+    /// <summary>左侧会话列表是否折叠成窄条；折叠后对话主区自动占据释放出来的宽度。</summary>
+    [ObservableProperty] private bool isConversationListCollapsed;
 
     /// <summary>收起状态下的一行摘要：引擎 · 回答范式 · 知识库检索状态。</summary>
     public string ConfigSummary => Texts.Format("chat.config.summary",
@@ -88,8 +123,10 @@ public sealed partial class ChatViewModel : ViewModelBase
         }
     }
 
-    /// <summary>范式选项（供 UI 下拉框展示）。</summary>
-    public IReadOnlyList<AgentModeChoice> AgentModes { get; } = new[]
+    /// <summary>范式选项（供 UI 下拉框展示）；语言切换后整体重建，标签才能跟着变。</summary>
+    public IReadOnlyList<AgentModeChoice> AgentModes { get; private set; } = BuildAgentModes();
+
+    private static IReadOnlyList<AgentModeChoice> BuildAgentModes() => new[]
     {
         new AgentModeChoice(AgentMode.Direct, Texts.Get("chat.0004")),
         new AgentModeChoice(AgentMode.ReAct, Texts.Get("chat.0005")),
@@ -103,13 +140,17 @@ public sealed partial class ChatViewModel : ViewModelBase
         set => AgentMode = value.Mode;
     }
 
-    public bool CanSend => !IsBusy && !string.IsNullOrWhiteSpace(Input) && SelectedConversation is not null;
+    public bool CanSend => !IsBusy && CanChat &&
+        !string.IsNullOrWhiteSpace(Input) && SelectedConversation is not null;
 
     public ChatViewModel(OllamaInferenceEngine localEngine, OnlineInferenceEngine onlineEngine,
         OnlineApiService onlineApi, IChatStore store, IRetrievalService retrieval,
         IDocumentStore documentStore, IAgentOrchestrator agent, IMemoryManager memory,
-        MemoryTool memoryTool, AppConfig config)
+        MemoryTool memoryTool, AppConfig config, IEngineHealthService health,
+        IAppLogger? logger = null)
     {
+        _log = logger ?? NullAppLogger.Instance;
+        _health = health;
         _localEngine = localEngine;
         _onlineEngine = onlineEngine;
         _onlineApi = onlineApi;
@@ -122,23 +163,32 @@ public sealed partial class ChatViewModel : ViewModelBase
         _config = config;
         _localModel = config.LocalChatModel;
         IsLocal = !string.Equals(config.DefaultEngine, "Online", StringComparison.OrdinalIgnoreCase);
+        // 知识库被删除后刷新范围下拉，避免残留已删除的库（Reload 会保留仍存在的选中项）
+        WeakReferenceMessenger.Default.Register<KnowledgeBaseDeletedMessage>(this, (_, m) =>
+            _ = LoadKnowledgeBaseChoicesAsync(m.KnowledgeBaseId));
         _ = InitializeAsync();
         _ = RefreshEngineAsync();
         _ = LoadKnowledgeBaseChoicesAsync();
     }
 
-    private async Task LoadKnowledgeBaseChoicesAsync()
+    /// <summary>重新加载知识库范围下拉。deletedId 为本次删除的库，若正被选中则回退到「全部知识库」。</summary>
+    private async Task LoadKnowledgeBaseChoicesAsync(Guid? deletedId = null)
     {
         try
         {
             var kbs = await _documentStore.ListKnowledgeBasesAsync(CancellationToken.None);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
+                // 记住刷新前的选中项；删除的库已不在列表里时回退到「全部知识库」，
+                // 其余情况保留用户当前选择，避免删库时把别的库选择也重置掉。
+                var previousId = SelectedKnowledgeBase?.Id;
                 KnowledgeBaseChoices.Clear();
                 KnowledgeBaseChoices.Add(new KnowledgeBaseChoiceViewModel(null, Texts.Get("chat.0007")));
                 foreach (var kb in kbs)
                     KnowledgeBaseChoices.Add(new KnowledgeBaseChoiceViewModel(kb.Id, kb.Name));
-                SelectedKnowledgeBase = KnowledgeBaseChoices[0];
+                SelectedKnowledgeBase =
+                    KnowledgeBaseChoices.FirstOrDefault(c => c.Id == previousId && c.Id != deletedId)
+                    ?? KnowledgeBaseChoices[0];
             });
         }
         catch (Exception ex)
@@ -155,6 +205,7 @@ public sealed partial class ChatViewModel : ViewModelBase
 
     private void UpdateRetrievalSummary(IReadOnlyList<SearchResult> context)
     {
+        _lastRetrievalContext = context;
         if (!UseKnowledgeBase)
         {
             RetrievalSummary = Texts.Get("chat.0009");
@@ -196,6 +247,7 @@ public sealed partial class ChatViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
+            _log.Error("Chat", Texts.Get("log.chat.conversationFailed"), ex);
             await Dispatcher.UIThread.InvokeAsync(() => Hint = Texts.Format("chat.0014", ex.Message));
         }
     }
@@ -267,14 +319,32 @@ public sealed partial class ChatViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
+            _log.Error("Chat", Texts.Get("log.chat.messagesFailed"), ex);
             await Dispatcher.UIThread.InvokeAsync(() => Hint = Texts.Format("chat.0016", ex.Message));
         }
     }
 
     partial void OnIsLocalChanged(bool value)
     {
-        _ = RefreshEngineAsync();
+        _log.Info("Chat", Texts.Format("log.chat.engineSwitched",
+            value ? Texts.Get("chat.0046") : Texts.Get("chat.0047")));
         _ = PersistCurrentEngineAsync();
+        if (_autoSwitching)
+        {
+            // 自动切换由 RefreshEngineAsync 统一收尾渲染，避免递归探测
+            _autoSwitching = false;
+            return;
+        }
+        _autoFallbackNoted = false;
+        _ = RefreshEngineAsync();
+    }
+
+    partial void OnIsEngineFailedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanChat));
+        OnPropertyChanged(nameof(CanSend));
+        OnPropertyChanged(nameof(InputPlaceholder));
+        SendCommand.NotifyCanExecuteChanged();
     }
 
     private async Task PersistCurrentEngineAsync()
@@ -303,39 +373,198 @@ public sealed partial class ChatViewModel : ViewModelBase
         SendCommand.NotifyCanExecuteChanged();
     }
 
+    /// <summary>
+    /// 加载在线配置 + 并行探测两个引擎，随后按故障转移策略自动切换并渲染三态 UI。
+    /// </summary>
     private async Task RefreshEngineAsync()
     {
+        ProviderConfig? config = null;
         try
         {
-            var (config, _) = await _onlineApi.LoadDefaultAsync(CancellationToken.None);
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                if (config is null || string.IsNullOrWhiteSpace(config.BaseUrl))
-                    OnlineSummary = Texts.Get("chat.0017");
-                else
-                    OnlineSummary = Texts.Format("chat.0018", config.DisplayName, config.DefaultModel ?? Texts.Get("chat.unspecifiedModel"));
-
-                if (IsLocal)
-                {
-                    EngineLabel = Texts.Format("chat.0019", _localModel);
-                    Hint = Texts.Get("chat.0020");
-                }
-                else if (config is null || string.IsNullOrWhiteSpace(config.BaseUrl))
-                {
-                    EngineLabel = Texts.Get("chat.0021");
-                    Hint = Texts.Get("chat.0022");
-                }
-                else
-                {
-                    EngineLabel = Texts.Format("chat.0023", OnlineSummary);
-                    Hint = "";
-                }
-            });
+            (config, _) = await _onlineApi.LoadDefaultAsync(CancellationToken.None);
         }
         catch (Exception ex)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => EngineLabel = Texts.Format("chat.0024", ex.Message));
+            _log.Error("Chat", Texts.Get("log.chat.engineFailed"), ex);
         }
+
+        EngineHealthReport report;
+        if (_healthCheckInFlight)
+        {
+            report = _healthReport ?? new EngineHealthReport(false, false, null, null);
+        }
+        else
+        {
+            _healthCheckInFlight = true;
+            try
+            {
+                report = await _health.CheckAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _log.Error("Chat", Texts.Get("log.chat.engineFailed"), ex);
+                report = new EngineHealthReport(false, false,
+                    new EngineFailure("engine.probeFailed"), new EngineFailure("engine.probeFailed"));
+            }
+            finally
+            {
+                _healthCheckInFlight = false;
+            }
+        }
+        _healthReport = report;
+
+        var current = IsLocal ? EngineKind.Local : EngineKind.Online;
+        var target = _config.EngineAutoSwitch ? EngineFailoverPolicy.Decide(report, current) : null;
+        if (target is not null)
+        {
+            _autoFallbackNoted = true;
+            _autoSwitching = true;
+            await Dispatcher.UIThread.InvokeAsync(() => IsLocal = target == EngineKind.Local);
+        }
+
+        await Dispatcher.UIThread.InvokeAsync(() => ApplyEngineState(config, report));
+    }
+
+    /// <summary>把探测结果映射到 UI 三态；必须在 UI 线程调用。</summary>
+    private void ApplyEngineState(ProviderConfig? config, EngineHealthReport report)
+    {
+        _lastProviderConfig = config;
+        RenderEngineTexts(config, report);
+
+        var current = IsLocal ? EngineKind.Local : EngineKind.Online;
+        var usable = EngineFailoverPolicy.IsUsable(report, current);
+        IsEngineChecking = false;
+        IsEngineReady = usable;
+        IsEngineFailed = !usable;
+
+        if (!usable)
+        {
+            // 双失败时整块已是红色，不再重复单侧告警
+            IsLocalUnavailable = false;
+            LocalIssueText = "";
+        }
+
+        RenderEngineHint(current, usable);
+
+        OnPropertyChanged(nameof(CanSend));
+        OnPropertyChanged(nameof(CanChat));
+        OnPropertyChanged(nameof(InputPlaceholder));
+        OnPropertyChanged(nameof(ConfigSummary));
+        SendCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>
+    /// 只渲染依赖文案的引擎信息（标签、状态标题、失败详情、在线配置摘要）。
+    /// 抽出来是为了语言切换时用缓存的探测结果重放一遍，不必重新联网。
+    /// </summary>
+    private void RenderEngineTexts(ProviderConfig? config, EngineHealthReport report)
+    {
+        OnlineSummary = config is null || string.IsNullOrWhiteSpace(config.BaseUrl)
+            ? Texts.Get("chat.0017")
+            : Texts.Format("chat.0018", config.DisplayName,
+                config.DefaultModel ?? Texts.Get("chat.unspecifiedModel"));
+
+        var current = IsLocal ? EngineKind.Local : EngineKind.Online;
+        var usable = EngineFailoverPolicy.IsUsable(report, current);
+        if (!usable)
+        {
+            var detail = current == EngineKind.Local ? report.LocalError : report.OnlineError;
+            EngineLabel = Texts.Get("chat.engine.unavailable");
+            EngineStatusText = Texts.Get("chat.engine.unavailableTitle");
+            EngineErrorText = Texts.Format("chat.engine.unavailableDetail", detail?.Text ?? "");
+            return;
+        }
+
+        EngineLabel = current == EngineKind.Local
+            ? Texts.Format("chat.0019", _localModel)
+            : Texts.Format("chat.0023", OnlineSummary);
+        EngineStatusText = "";
+        EngineErrorText = "";
+        IsLocalUnavailable = !report.LocalAvailable;
+        LocalIssueText = report.LocalAvailable
+            ? ""
+            : Texts.Format("chat.engine.localIssue", Truncate(
+                report.LocalError?.Text ?? Texts.Get("chat.engine.unknownReason"), 100));
+    }
+
+    /// <summary>引擎提示语：不可用时不叠加提示（整块已是红色告警），可用时给出使用建议。</summary>
+    private void RenderEngineHint(EngineKind current, bool usable)
+        => Hint = !usable
+            ? ""
+            : _autoFallbackNoted
+                ? Texts.Get("chat.engine.autoFallback")
+                : current == EngineKind.Local ? Texts.Get("chat.0020") : "";
+
+    /// <summary>
+    /// 语言切换后统一重放本页所有缓存了文案的内容：范式下拉、知识库范围、引擎状态卡、
+    /// 检索摘要。全部基于内存里的现有状态，不重新查库、不重新探测。
+    /// </summary>
+    protected override void OnLanguageChanged()
+    {
+        AgentModes = BuildAgentModes();
+        OnPropertyChanged(nameof(AgentModes));
+        OnPropertyChanged(nameof(SelectedAgentModeChoice));
+
+        if (KnowledgeBaseChoices.Count > 0)
+        {
+            // 只有第 0 项「全部知识库」是界面文案，其余是用户起的库名
+            var selectedIndex = SelectedKnowledgeBase is null
+                ? 0
+                : KnowledgeBaseChoices.IndexOf(SelectedKnowledgeBase);
+            KnowledgeBaseChoices[0] = new KnowledgeBaseChoiceViewModel(null, Texts.Get("chat.0007"));
+            SelectedKnowledgeBase = KnowledgeBaseChoices[Math.Max(selectedIndex, 0)];
+        }
+
+        if (_healthReport is not null && !IsEngineChecking)
+        {
+            RenderEngineTexts(_lastProviderConfig, _healthReport);
+            var current = IsLocal ? EngineKind.Local : EngineKind.Online;
+            // 只在提示语仍是系统默认语时重放，避免覆盖上一次操作的错误提示
+            if (IsSystemHint(Hint))
+                RenderEngineHint(current, EngineFailoverPolicy.IsUsable(_healthReport, current));
+        }
+
+        UpdateRetrievalSummary(_lastRetrievalContext);
+        OnPropertyChanged(nameof(ConfigSummary));
+        OnPropertyChanged(nameof(InputPlaceholder));
+    }
+
+    /// <summary>提示语是否仍是自动生成的默认语（空 / 就绪 / 已自动切换）。</summary>
+    private static bool IsSystemHint(string hint)
+        => string.IsNullOrWhiteSpace(hint)
+           || MatchesAnyCulture(hint, "chat.0020")
+           || MatchesAnyCulture(hint, "chat.engine.autoFallback");
+
+    private static bool MatchesAnyCulture(string text, string key)
+        => Texts.SupportedCultures.Any(culture =>
+            string.Equals(text, Texts.GetIn(culture, key), StringComparison.Ordinal));
+
+    /// <summary>用户手动重新探测（例如刚启动 Ollama 或刚改完在线配置）。</summary>
+    [RelayCommand]
+    private async Task RetryEngineCheck()
+    {
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            IsEngineChecking = true;
+            IsEngineReady = false;
+            IsEngineFailed = false;
+            EngineStatusText = Texts.Get("chat.engine.checking");
+            EngineErrorText = "";
+            SendCommand.NotifyCanExecuteChanged();
+        });
+        await RefreshEngineAsync();
+    }
+
+    /// <summary>生成过程中主引擎失败、包装器已切到备用引擎时的提示与状态同步。</summary>
+    private void OnRuntimeFallback(EngineKind kind, string reason)
+    {
+        _runtimeFallback = true;
+        _runtimeFallbackKind = kind;
+        _log.Warn("Chat", Texts.Format("log.chat.runtimeFallback",
+            kind == EngineKind.Online ? Texts.Get("chat.0047") : Texts.Get("chat.0046"), reason));
+        Dispatcher.UIThread.Post(() =>
+            Hint = Texts.Format("chat.engine.runtimeFallback",
+                kind == EngineKind.Online ? Texts.Get("chat.0047") : Texts.Get("chat.0046")));
     }
 
     [RelayCommand]
@@ -348,6 +577,10 @@ public sealed partial class ChatViewModel : ViewModelBase
     [RelayCommand]
     private void ToggleConfig() => IsConfigCollapsed = !IsConfigCollapsed;
 
+    /// <summary>收起/展开左侧会话列表，扩大或还原对话显示区域。</summary>
+    [RelayCommand]
+    private void ToggleConversationList() => IsConversationListCollapsed = !IsConversationListCollapsed;
+
     [RelayCommand]
     private async Task NewConversation()
     {
@@ -359,7 +592,9 @@ public sealed partial class ChatViewModel : ViewModelBase
     {
         var conversation = new Conversation
         {
-            Title = Texts.Get("chat.0025"),
+            // 新会话不写占位标题：空标题由界面按当前语言显示「新对话 / New chat」，
+            // 避免把某一种语言的文案固化进数据库。
+            Title = "",
             EngineKind = IsLocal ? EngineKind.Local : EngineKind.Online
         };
         try
@@ -454,7 +689,14 @@ public sealed partial class ChatViewModel : ViewModelBase
         if (isFirstMessage)
             await AutoTitleAsync(conversation, question);
 
-        var engine = IsLocal ? (Core.Abstractions.IInferenceEngine)_localEngine : _onlineEngine;
+        // 主引擎失败时自动降级到另一侧可用引擎；已流式输出的中途失败不重发，避免答案重复
+        var primary = IsLocal ? (IInferenceEngine)_localEngine : _onlineEngine;
+        var fallback = IsLocal ? (IInferenceEngine)_onlineEngine : _localEngine;
+        var canFallback = _healthReport is null || EngineFailoverPolicy.IsUsable(_healthReport, fallback.Kind);
+        _runtimeFallback = false;
+        _runtimeFallbackKind = null;
+        var engine = new ResilientInferenceEngine(
+            primary, canFallback ? fallback : null, OnRuntimeFallback, _log);
         var text = new System.Text.StringBuilder();
         IReadOnlyList<SearchResult> context = Array.Empty<SearchResult>();
         IReadOnlyList<AgentStepDto> stepDtos = Array.Empty<AgentStepDto>();
@@ -465,10 +707,10 @@ public sealed partial class ChatViewModel : ViewModelBase
         try
         {
             if (mode == AgentMode.Direct)
-                (text, context) = await RunDirectAsync(question, history, engine, token, answer, memoryPrompt);
+                (text, context) = await RunDirectAsync(question, history, engine, token, answer, memoryPrompt, conversationId);
             else
                 (text, context, stepDtos) = await RunAgentAsync(
-                    question, history, engine, mode, token, answer, memoryPrompt);
+                    question, history, engine, mode, token, answer, memoryPrompt, conversationId);
         }
         catch (OperationCanceledException)
         {
@@ -480,9 +722,13 @@ public sealed partial class ChatViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
+            _log.Error("Chat", Texts.Get("log.chat.sendFailed"), ex);
+            var message = ex is System.Net.Http.HttpRequestException or TimeoutException
+                ? Texts.Format("chat.error.connection", ex.Message)
+                : Texts.Format("chat.0033", ex.Message);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                answer.Content = Texts.Format("chat.0033", ex.Message);
+                answer.Content = message;
                 answer.IsError = true;
                 answer.IsPending = false;
             });
@@ -492,6 +738,18 @@ public sealed partial class ChatViewModel : ViewModelBase
             await Dispatcher.UIThread.InvokeAsync(() => IsBusy = false);
             _activeCts.Dispose();
             _activeCts = null;
+
+            // 生成过程中发生了引擎降级：把选择同步到备用引擎，并重新探测状态
+            if (_runtimeFallback && _runtimeFallbackKind is { } target)
+            {
+                var wantLocal = target == EngineKind.Local;
+                if (IsLocal != wantLocal)
+                    await Dispatcher.UIThread.InvokeAsync(() => IsLocal = wantLocal);
+                else
+                    _ = RefreshEngineAsync();
+            }
+            _runtimeFallback = false;
+            _runtimeFallbackKind = null;
         }
 
         if (text.Length > 0)
@@ -521,16 +779,24 @@ public sealed partial class ChatViewModel : ViewModelBase
             var hits = await _memory.RetrieveAsync(new MemoryQuery
             {
                 Query = question,
-                Limit = 3,
+                Limit = 4,
+                // 工作记忆不注入：同一会话的历史消息已经在对话上下文里，重复注入只会挤占 token
                 Kinds = new[] { MemoryKind.Semantic, MemoryKind.Episodic },
                 MinImportance = 0.3,
+                // 相关性门槛：宁可少注入，也不要用无关记忆把回答带偏
+                MinScore = 0.2,
                 SessionId = sessionId
             }, ct);
             if (hits.Count == 0) return "";
+
             var sb = new System.Text.StringBuilder();
             sb.AppendLine(Texts.Get("chat.0034"));
+            var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var h in hits)
-                sb.AppendLine($"- [{h.Item.Kind}] {h.Item.Content}");
+            {
+                if (!seen.Add(h.Item.Content)) continue;
+                sb.AppendLine($"- [{MemoryTool.KindLabel(h.Item.Kind)}] {Truncate(h.Item.Content, 160)}");
+            }
             return sb.ToString().TrimEnd();
         }
         catch
@@ -539,7 +805,10 @@ public sealed partial class ChatViewModel : ViewModelBase
         }
     }
 
-    /// <summary>回答后把本轮 Q&A 写入工作记忆，重要内容提升到情景记忆。</summary>
+    /// <summary>
+    /// 回答后沉淀记忆：每轮写入工作 + 情景记忆，并从用户表述中抽取事实/偏好写入语义记忆。
+    /// 旧实现只把"命中知识库"的问答写入长期记忆，纯对话类信息（自我介绍、偏好）永远存不下来。
+    /// </summary>
     private async Task RecordMemoryAsync(string question, string answerText, Guid sessionId,
         bool hasSources)
     {
@@ -548,6 +817,7 @@ public sealed partial class ChatViewModel : ViewModelBase
         {
             var content = Texts.Format("chat.0035", Truncate(question, 120), Truncate(answerText, 200));
             var importance = hasSources ? 0.7 : 0.5;
+
             await _memory.AddAsync(new MemoryItem
             {
                 Kind = MemoryKind.Working,
@@ -555,13 +825,24 @@ public sealed partial class ChatViewModel : ViewModelBase
                 Importance = importance,
                 SessionId = sessionId
             });
-            if (hasSources)
+
+            await _memory.AddAsync(new MemoryItem
+            {
+                Kind = MemoryKind.Episodic,
+                Content = content,
+                Importance = importance,
+                SessionId = sessionId
+            });
+
+            // 语义记忆：规则抽取，宁可少记也不误记（抽取器内部已做疑问句/临时态度过滤）
+            foreach (var candidate in MemoryExtractor.Extract(question))
             {
                 await _memory.AddAsync(new MemoryItem
                 {
-                    Kind = MemoryKind.Episodic,
-                    Content = content,
-                    Importance = 0.7,
+                    Kind = MemoryKind.Semantic,
+                    Content = candidate.Content,
+                    Importance = candidate.Importance,
+                    KnowledgeType = candidate.KnowledgeType,
                     SessionId = sessionId
                 });
             }
@@ -585,39 +866,61 @@ public sealed partial class ChatViewModel : ViewModelBase
     /// </summary>
     private async Task<(System.Text.StringBuilder Text, IReadOnlyList<SearchResult> Context)> RunDirectAsync(
         string question, IReadOnlyList<ChatMessage> history, Core.Abstractions.IInferenceEngine engine,
-        CancellationToken token, ChatBubbleViewModel answer, string memoryPrompt = "")
+        CancellationToken token, ChatBubbleViewModel answer, string memoryPrompt = "",
+        Guid? sessionId = null)
     {
         IReadOnlyList<SearchResult> context = Array.Empty<SearchResult>();
         if (UseKnowledgeBase)
         {
+            var scope = new RetrievalScope
+            {
+                KnowledgeBaseIds = SelectedKnowledgeBase?.Id is { } kbId
+                    ? new[] { kbId } : Array.Empty<Guid>(),
+                TopK = 5,
+                EnableMqe = _config.RetrievalMqeEnabled,
+                EnableHyde = _config.RetrievalHydeEnabled
+            };
             try
             {
-                var scope = new RetrievalScope
-                {
-                    KnowledgeBaseIds = SelectedKnowledgeBase?.Id is { } kbId
-                        ? new[] { kbId } : Array.Empty<Guid>(),
-                    TopK = 5,
-                    EnableMqe = _config.RetrievalMqeEnabled,
-                    EnableHyde = _config.RetrievalHydeEnabled
-                };
                 context = await _retrieval.RetrieveAsync(question, scope, token);
             }
             catch (Exception ex)
             {
-                context = Array.Empty<SearchResult>();
-                await Dispatcher.UIThread.InvokeAsync(() =>
-                    RetrievalSummary = Texts.Format("chat.0037", ex.Message));
+                _log.Warn("Chat", Texts.Get("log.chat.retrievalFailed"), ex);
+                // 对话异常处理：检索整体失败时再走一次更宽松的纯本地重试，
+                // 仍失败才退回"无来源按通用知识回答"，不让问答中断。
+                try
+                {
+                    context = await _retrieval.RetrieveAsync(question, scope with
+                    {
+                        MinScore = 0.05,
+                        EnableMqe = false,
+                        EnableHyde = false,
+                        AllowAutoExpansion = false
+                    }, token);
+                    if (context.Count > 0)
+                        _log.Info("Chat", Texts.Format("log.chat.retrievalRetryRecovered", context.Count));
+                }
+                catch (Exception retryEx)
+                {
+                    _log.Warn("Chat", Texts.Get("log.chat.retrievalRetryFailed"), retryEx);
+                }
+                if (context.Count == 0)
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                        RetrievalSummary = Texts.Format("chat.0037", ex.Message));
             }
             _hasRetrieved = true;
             await Dispatcher.UIThread.InvokeAsync(() => UpdateRetrievalSummary(context));
         }
 
-        await Dispatcher.UIThread.InvokeAsync(() => answer.Sources = FormatSources(BuildCitations(context)));
+        // 来源在 AgentFinished 后按"答案实际使用的资料"统一设置；此处不提前展示预加载命中，
+        // 否则 time/weather 等工具作答时会先闪出一段弱相关的知识库引用。
         var request = new AgentRequest
         {
             Question = question,
             History = history,
             Mode = AgentMode.Direct,
+            SessionId = sessionId,
             KnowledgeBaseId = SelectedKnowledgeBase?.Id,
             UseKnowledgeBase = UseKnowledgeBase,
             UseMemory = _config.MemoryEnabled,
@@ -677,13 +980,15 @@ public sealed partial class ChatViewModel : ViewModelBase
     private async Task<(System.Text.StringBuilder Text, IReadOnlyList<SearchResult> Context,
         IReadOnlyList<AgentStepDto> Steps)> RunAgentAsync(
         string question, IReadOnlyList<ChatMessage> history, Core.Abstractions.IInferenceEngine engine,
-        AgentMode mode, CancellationToken token, ChatBubbleViewModel answer, string memoryPrompt = "")
+        AgentMode mode, CancellationToken token, ChatBubbleViewModel answer, string memoryPrompt = "",
+        Guid? sessionId = null)
     {
         var request = new AgentRequest
         {
             Question = question,
             History = history,
             Mode = mode,
+            SessionId = sessionId,
             KnowledgeBaseId = SelectedKnowledgeBase?.Id,
             UseKnowledgeBase = UseKnowledgeBase,
             UseMemory = _config.MemoryEnabled,
@@ -765,8 +1070,11 @@ public sealed partial class ChatViewModel : ViewModelBase
     /// <summary>把检索片段的文档名/位置序列化到消息记录。</summary>
     private static string? BuildCitations(IReadOnlyList<SearchResult> context)
     {
-        if (context.Count == 0) return null;
-        var sources = context.Select(r =>
+        // 只有达到常规相关性门槛的命中才配称作"来源"；降级召回的弱命中
+        // 仅供模型参考，不展示为引用（否则无关问题下方会冒出误导性来源）。
+        var citable = RetrievalService.Citable(context);
+        if (citable.Count == 0) return null;
+        var sources = citable.Select(r =>
         {
             var loc = string.IsNullOrWhiteSpace(r.Chunk.SourceLocation) ? "" : $"（{r.Chunk.SourceLocation}）";
             return Texts.Format("chat.0042", r.Chunk.DocumentName ?? Texts.Get("common.defaultDocument"), loc);
@@ -845,7 +1153,7 @@ public sealed partial class ChatViewModel : ViewModelBase
 
     private async Task AutoTitleAsync(ConversationItemViewModel item, string question)
     {
-        if (!string.Equals(item.Title, Texts.Get("chat.0044"), StringComparison.Ordinal)) return;
+        if (!IsUntitledTitle(item.Title)) return;
         var title = question.Length > 24 ? question[..24] + "…" : question;
         item.Title = title;
         var conversation = new Conversation
@@ -882,6 +1190,17 @@ public sealed partial class ChatViewModel : ViewModelBase
         Id = c.Id, Title = c.Title, EngineKind = c.EngineKind,
         CreatedAt = c.CreatedAt, UpdatedAt = c.UpdatedAt, Owner = this
     };
+
+    /// <summary>
+    /// 标题是否仍是占位状态：空，或历史数据里按任一支持语言写入的「新对话」。
+    /// 兼容切换语言前创建的会话，不需要改库。
+    /// </summary>
+    public static bool IsUntitledTitle(string? title)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return true;
+        return Texts.SupportedCultures.Any(culture =>
+            string.Equals(title, Texts.GetIn(culture, "chat.0025"), StringComparison.Ordinal));
+    }
 }
 
 /// <summary>会话列表项。</summary>
@@ -899,12 +1218,20 @@ public sealed partial class ConversationItemViewModel : ViewModelBase
     public string UpdatedText => UpdatedAt.ToString("MM-dd HH:mm");
     public string EngineText => EngineKind == EngineKind.Local ? Texts.Get("chat.0046") : Texts.Get("chat.0047");
 
+    /// <summary>列表显示用的标题：会话还没命名时显示当前语言的「新对话」，不改动库里存的标题。</summary>
+    public string DisplayTitle => ChatViewModel.IsUntitledTitle(Title) ? Texts.Get("chat.0025") : Title;
+
     [RelayCommand]
     private void Select() => Owner?.SelectConversation(this);
 
     partial void OnUpdatedAtChanged(DateTimeOffset value)
     {
         OnPropertyChanged(nameof(UpdatedText));
+    }
+
+    partial void OnTitleChanged(string value)
+    {
+        OnPropertyChanged(nameof(DisplayTitle));
     }
 
     partial void OnEngineKindChanged(EngineKind value)

@@ -24,6 +24,12 @@ public sealed partial class ModelItemViewModel : ViewModelBase
 
     partial void OnStatusChanged(DownloadStatus value) => StatusText = ToStatusText(value);
 
+    /// <summary>语言切换后就地重算状态文案（下载中仍带上百分比），保持原有下载状态不变。</summary>
+    public void RefreshLocalizedTexts()
+        => StatusText = Status == DownloadStatus.Downloading && Percent > 0
+            ? Texts.Format("modelitem.0092", Percent)
+            : ToStatusText(Status);
+
     partial void OnSizeBytesChanged(long value) => SizeText = FormatSize(value);
 
     partial void OnPercentChanged(double value)

@@ -29,6 +29,23 @@ public partial class ChatView : UserControl
         InitializeComponent();
         Loaded += OnLoaded;
         InputBox.AddHandler(InputElement.KeyDownEvent, OnInputKeyDown, RoutingStrategies.Tunnel);
+        // 会话列表与消息气泡是代码里手工拼的，纯 C# 文本不参与绑定刷新，语言切换后要整体重建
+        Texts.CultureChanged += OnCultureChanged;
+    }
+
+    private void OnCultureChanged()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                RebuildConversationList();
+                RebuildMessageList();
+            });
+            return;
+        }
+        RebuildConversationList();
+        RebuildMessageList();
     }
 
     private void OnLoaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -93,7 +110,7 @@ public partial class ChatView : UserControl
             var panel = new StackPanel { Spacing = 3 };
             panel.Children.Add(new TextBlock
             {
-                Text = item.Title,
+                Text = item.DisplayTitle,
                 FontSize = 12,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 Foreground = (IBrush?)Application.Current?.FindResource("TextPrimaryBrush")
@@ -268,7 +285,13 @@ public partial class ChatView : UserControl
                 };
                 bubbleBorder.AttachedToVisualTree += (_, _) => bubbleBorder.Opacity = 1;
 
-                var answerPanel = new StackPanel { Spacing = 4, MaxWidth = 760 };
+                // Star 列 + MaxWidth 时若用默认 Stretch，Avalonia 会把内容居中，
+                // 侧边栏折叠后 Star 列变宽，气泡反而被推离头像。显式左对齐让它贴边。
+                var answerPanel = new StackPanel
+                {
+                    Spacing = 4, MaxWidth = 760,
+                    HorizontalAlignment = HorizontalAlignment.Left
+                };
                 answerPanel.Children.Add(thinking);
                 answerPanel.Children.Add(bubbleBorder);
                 sourceBlock = new TextBlock

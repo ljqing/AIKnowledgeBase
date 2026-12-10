@@ -27,17 +27,21 @@ public sealed class MemoryTool : IAgentTool
 
     async Task<ToolExecutionResult> IAgentTool.ExecuteAsync(
         string input, AgentRequest request, CancellationToken ct)
-        => new() { Observation = await ExecuteCombinedAsync(input, ct) };
+        => new() { Observation = await ExecuteCombinedAsync(input, ct, request.SessionId) };
 
-    /// <summary>从 {"action":"search", ...} 形式的完整 JSON 中分发（Agent 的 memory 动作入口）。</summary>
-    public async Task<string> ExecuteCombinedAsync(string json, CancellationToken ct = default)
+    /// <summary>
+    /// 从 {"action":"search", ...} 形式的完整 JSON 中分发（Agent 的 memory 动作入口）。
+    /// sessionId 为当前会话：工作记忆按会话隔离，语义/情景记忆跨会话共享。
+    /// </summary>
+    public async Task<string> ExecuteCombinedAsync(string json, CancellationToken ct = default,
+        Guid? sessionId = null)
     {
         try
         {
             using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(json) ? "{}" : json);
             var action = doc.RootElement.TryGetProperty("action", out var a) && a.ValueKind == JsonValueKind.String
                 ? a.GetString() ?? "" : "search";
-            return await ExecuteAsync(action, json, ct);
+            return await ExecuteAsync(action, json, ct, sessionId);
         }
         catch (Exception ex)
         {
@@ -45,7 +49,8 @@ public sealed class MemoryTool : IAgentTool
         }
     }
 
-    public async Task<string> ExecuteAsync(string action, string argumentsJson, CancellationToken ct = default)
+    public async Task<string> ExecuteAsync(string action, string argumentsJson,
+        CancellationToken ct = default, Guid? sessionId = null)
     {
         try
         {
@@ -53,8 +58,8 @@ public sealed class MemoryTool : IAgentTool
             var root = args.RootElement;
             return action.ToLowerInvariant() switch
             {
-                "add" => await AddAsync(root, ct),
-                "search" => await SearchAsync(root, ct),
+                "add" => await AddAsync(root, sessionId, ct),
+                "search" => await SearchAsync(root, sessionId, ct),
                 "forget" => await ForgetAsync(root, ct),
                 "consolidate" => await ConsolidateAsync(root, ct),
                 _ => Texts.Format("memory.0244", action)
@@ -84,7 +89,7 @@ public sealed class MemoryTool : IAgentTool
         _ => MemoryKind.Episodic
     };
 
-    private async Task<string> AddAsync(JsonElement root, CancellationToken ct)
+    private async Task<string> AddAsync(JsonElement root, Guid? sessionId, CancellationToken ct)
     {
         var content = GetStr(root, "content");
         if (string.IsNullOrWhiteSpace(content)) return Texts.Get("memory.0246");
@@ -94,12 +99,13 @@ public sealed class MemoryTool : IAgentTool
             Kind = kind,
             Content = content,
             Importance = Math.Clamp(GetNum(root, "importance", 0.5), 0, 1),
-            KnowledgeType = NullIfEmpty(GetStr(root, "knowledgeType"))
+            KnowledgeType = NullIfEmpty(GetStr(root, "knowledgeType")),
+            SessionId = sessionId
         }, ct);
         return Texts.Format("memory.0247", kind, id.ToString()[..8]);
     }
 
-    private async Task<string> SearchAsync(JsonElement root, CancellationToken ct)
+    private async Task<string> SearchAsync(JsonElement root, Guid? sessionId, CancellationToken ct)
     {
         var query = GetStr(root, "query");
         if (string.IsNullOrWhiteSpace(query)) return Texts.Get("memory.0248");
@@ -115,6 +121,7 @@ public sealed class MemoryTool : IAgentTool
             Query = query,
             Limit = GetInt(root, "limit", 5),
             Kinds = kinds,
+            SessionId = sessionId,
             MinImportance = GetNum(root, "minImportance", 0.1)
         }, ct);
 
@@ -154,7 +161,9 @@ public sealed class MemoryTool : IAgentTool
     }
 
     private static string? NullIfEmpty(string s) => string.IsNullOrWhiteSpace(s) ? null : s;
-    private static string KindLabel(MemoryKind kind) => kind switch
+
+    /// <summary>记忆类型的中文标签（对话提示词与工具输出共用）。</summary>
+    public static string KindLabel(MemoryKind kind) => kind switch
     {
         MemoryKind.Working => Texts.Get("memory.0254"),
         MemoryKind.Episodic => Texts.Get("memory.0255"),

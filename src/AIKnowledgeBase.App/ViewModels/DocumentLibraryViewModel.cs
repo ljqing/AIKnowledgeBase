@@ -35,6 +35,13 @@ public sealed partial class DocumentLibraryViewModel : ViewModelBase
     /// <summary>切换到文档页或知识库发生变化后刷新列表。</summary>
     public async Task RefreshAsync() => await LoadKnowledgeBasesAsync();
 
+    /// <summary>已选知识库时，把「共 N 个文档」这行状态按当前语言重算，不回查数据库。</summary>
+    protected override void OnLanguageChanged()
+    {
+        if (SelectedKnowledgeBase is not null)
+            Message = Texts.Format("documentlibrary.0056", Documents.Count);
+    }
+
     [RelayCommand]
     private async Task Refresh() => await LoadKnowledgeBasesAsync();
 

@@ -1,21 +1,26 @@
 namespace AIKnowledgeBase.App.ViewModels;
 
+using System.Diagnostics;
+using System.IO;
 using AIKnowledgeBase.App.Services;
 using AIKnowledgeBase.Core.Models;
 using AIKnowledgeBase.Core.Abstractions;
-using AIKnowledgeBase.Core.Models;
 using AIKnowledgeBase.Infrastructure.AI;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using AIKnowledgeBase.Core;
 
-/// <summary>设置页：调节在线 API 地址、密钥、默认模型，并提供连通性测试。</summary>
+/// <summary>
+/// 设置页：调节在线 API 地址、密钥、默认模型，并提供连通性测试；
+/// 另可切换记忆/检索开关、查看与调整运行日志。
+/// </summary>
 public sealed partial class SettingsViewModel : ViewModelBase
 {
     private readonly OnlineApiService _onlineApi;
     private readonly IMemoryManager _memory;
     private readonly AppConfig _config;
+    private readonly IAppLogger _log;
 
     [ObservableProperty] private string providerType = "OpenAI";
     [ObservableProperty] private string displayName = "DeepSeek";
@@ -35,20 +40,114 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [ObservableProperty] private bool mqeEnabled;
     [ObservableProperty] private bool hydeEnabled;
 
+    // ---- 运行日志 ----
+    [ObservableProperty] private string logDirectory = "";
+    [ObservableProperty] private string recentLogs = "";
+    [ObservableProperty] private string languageStatus = "";
+    private LogLevelChoice? _selectedLogLevel;
+    private LanguageChoice? _selectedLanguage;
+
     /// <summary>当前编辑的 Provider Id；新建为 Guid.Empty。</summary>
     private Guid _providerId = Guid.Empty;
 
-    public string[] ProviderTypes { get; } = { "OpenAI", "DeepSeek", "Moonshot", Texts.Get("settings.0118"), Texts.Get("settings.0119") };
+    public string[] ProviderTypes { get; private set; } = { "OpenAI", "DeepSeek", "Moonshot", Texts.Get("settings.0118"), Texts.Get("settings.0119") };
 
-    public SettingsViewModel(OnlineApiService onlineApi, IMemoryManager memory, AppConfig config)
+    /// <summary>日志级别下拉项：用桥接对象而非直接绑枚举，保持 XAML 编译绑定可用。</summary>
+    public IReadOnlyList<LogLevelChoice> LogLevels { get; private set; } = new[]
+    {
+        new LogLevelChoice(AppLogLevel.Trace, Texts.Get("settings.0138")),
+        new LogLevelChoice(AppLogLevel.Debug, Texts.Get("settings.0139")),
+        new LogLevelChoice(AppLogLevel.Info, Texts.Get("settings.0140")),
+        new LogLevelChoice(AppLogLevel.Warn, Texts.Get("settings.0141")),
+        new LogLevelChoice(AppLogLevel.Error, Texts.Get("settings.0142")),
+        new LogLevelChoice(AppLogLevel.Fatal, Texts.Get("settings.0143"))
+    };
+
+    /// <summary>切换后立即生效，并把结果反馈到页面状态行。</summary>
+    public LogLevelChoice SelectedLogLevel
+    {
+        get => _selectedLogLevel ?? LogLevels[2];
+        set
+        {
+            if (value is null || !SetProperty(ref _selectedLogLevel, value)) return;
+            _log.MinimumLevel = value.Level;
+            TestResult = Texts.Format("settings.0144", value.Label);
+            _log.Info("Settings", TestResult);
+            RefreshLogs();
+        }
+    }
+
+    /// <summary>
+    /// 界面语言下拉项；语言名称用各自语言表示，不随界面语言翻译。
+    /// 与顶栏的语言按钮共享同一份状态，实际切换由 <see cref="OnCultureChanged"/> 收尾。
+    /// </summary>
+    public IReadOnlyList<LanguageChoice> Languages => LocalizationService.Instance.Languages;
+
+    /// <summary>选择即切换；切换成功后由语言变更事件统一刷新本页依赖文案的内容。</summary>
+    public LanguageChoice SelectedLanguage
+    {
+        get => _selectedLanguage ?? Languages.First(l => l.Culture == Texts.Culture);
+        set
+        {
+            if (value is null || !SetProperty(ref _selectedLanguage, value)) return;
+            LocalizationService.Instance.ChangeCulture(value.Culture);
+        }
+    }
+
+    /// <summary>
+    /// 语言变更后重建本页所有缓存了文案的内容。走基类的语言变更钩子而不是写在 setter 里，
+    /// 是为了让顶栏的语言按钮与这里的选择保持一致。
+    /// </summary>
+    protected override void OnLanguageChanged()
+    {
+        _selectedLanguage = Languages.FirstOrDefault(
+            l => string.Equals(l.Culture, Texts.Culture, StringComparison.OrdinalIgnoreCase));
+        OnPropertyChanged(nameof(SelectedLanguage));
+        RebuildLocalizedCollections();
+
+        LanguageStatus = _selectedLanguage is null
+            ? string.Empty
+            : Texts.Format("settings.0148", _selectedLanguage.DisplayName);
+        if (!string.IsNullOrEmpty(LanguageStatus)) _log.Info("Settings", LanguageStatus);
+
+        RefreshLogs();
+        _ = LoadMemoryStatsAsync();
+    }
+
+    private void RebuildLocalizedCollections()
+    {
+        ProviderTypes = new[] { "OpenAI", "DeepSeek", "Moonshot", Texts.Get("settings.0118"), Texts.Get("settings.0119") };
+        OnPropertyChanged(nameof(ProviderTypes));
+
+        var level = _selectedLogLevel?.Level ?? AppLogLevel.Info;
+        LogLevels = new[]
+        {
+            new LogLevelChoice(AppLogLevel.Trace, Texts.Get("settings.0138")),
+            new LogLevelChoice(AppLogLevel.Debug, Texts.Get("settings.0139")),
+            new LogLevelChoice(AppLogLevel.Info, Texts.Get("settings.0140")),
+            new LogLevelChoice(AppLogLevel.Warn, Texts.Get("settings.0141")),
+            new LogLevelChoice(AppLogLevel.Error, Texts.Get("settings.0142")),
+            new LogLevelChoice(AppLogLevel.Fatal, Texts.Get("settings.0143"))
+        };
+        OnPropertyChanged(nameof(LogLevels));
+        _selectedLogLevel = LogLevels.FirstOrDefault(l => l.Level == level) ?? LogLevels[2];
+        OnPropertyChanged(nameof(SelectedLogLevel));
+    }
+
+    public SettingsViewModel(OnlineApiService onlineApi, IMemoryManager memory, AppConfig config,
+        IAppLogger? logger = null)
     {
         _onlineApi = onlineApi;
         _memory = memory;
         _config = config;
+        _log = logger ?? NullAppLogger.Instance;
+        LogDirectory = _log.LogDirectory;
+        _selectedLogLevel = LogLevels.FirstOrDefault(l => l.Level == _log.MinimumLevel) ?? LogLevels[2];
         MemoryEnabled = config.MemoryEnabled;
         AutoRecord = config.MemoryAutoRecord;
         MqeEnabled = config.RetrievalMqeEnabled;
         HydeEnabled = config.RetrievalHydeEnabled;
+        RefreshLogs();
         _ = LoadAsync();
         _ = LoadMemoryStatsAsync();
     }
@@ -77,6 +176,42 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     [RelayCommand]
     private async Task RefreshMemoryStats() => await LoadMemoryStatsAsync();
+
+    /// <summary>读取最近日志行供页面预览；日志本身异常时给出提示而不是崩溃。</summary>
+    [RelayCommand]
+    private void RefreshLogs()
+    {
+        try
+        {
+            var lines = _log.GetRecent(200);
+            RecentLogs = lines.Count == 0
+                ? Texts.Get("settings.0147")
+                : string.Join(Environment.NewLine, lines);
+        }
+        catch (Exception ex)
+        {
+            _log.Error("Settings", Texts.Get("log.settings.refreshFailed"), ex);
+            RecentLogs = Texts.Format("settings.0146", ex.Message);
+        }
+    }
+
+    /// <summary>在系统文件管理器中打开日志目录（跨平台走 shell）。</summary>
+    [RelayCommand]
+    private void OpenLogDirectory()
+    {
+        try
+        {
+            var dir = _log.LogDirectory;
+            if (string.IsNullOrWhiteSpace(dir)) return;
+            Directory.CreateDirectory(dir);
+            Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            _log.Error("Settings", Texts.Get("log.settings.openDirFailed"), ex);
+            TestResult = Texts.Format("settings.0145", ex.Message);
+        }
+    }
 
     [RelayCommand]
     private async Task ConsolidateMemory()
@@ -200,3 +335,6 @@ public sealed partial class SettingsViewModel : ViewModelBase
         }
     }
 }
+
+/// <summary>日志级别下拉项，避免 ComboBox 直接绑定枚举值。</summary>
+public sealed record LogLevelChoice(AppLogLevel Level, string Label);

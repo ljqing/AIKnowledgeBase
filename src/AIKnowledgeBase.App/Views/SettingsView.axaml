@@ -13,6 +13,34 @@
                        FontSize="12" Margin="0,4,0,18"
                        Foreground="{DynamicResource TextMutedBrush}"/>
 
+            <!-- 界面语言 -->
+            <Border Margin="0,0,0,18" Padding="20" CornerRadius="{DynamicResource RadiusMedium}"
+                    Background="{DynamicResource BackgroundSurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="{svc:Text xaml.0086}" FontSize="13" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    <TextBlock Text="{svc:Text xaml.0087}" FontSize="10" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextMutedBrush}"/>
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                        <TextBlock Grid.Column="0" Text="{svc:Text xaml.0088}" FontSize="11"
+                                   VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding Languages}"
+                                  SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
+                                  MinWidth="150" HorizontalAlignment="Left" FontSize="11">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate DataType="svc:LanguageChoice">
+                                    <TextBlock Text="{Binding DisplayName}" FontSize="11"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </Grid>
+                    <TextBlock Text="{Binding LanguageStatus}" FontSize="10" TextWrapping="Wrap"
+                               Foreground="{DynamicResource BrandBrush}"/>
+                </StackPanel>
+            </Border>
+
             <Border Padding="20" CornerRadius="{DynamicResource RadiusMedium}"
                     Background="{DynamicResource BackgroundSurfaceBrush}"
                     BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
@@ -137,6 +165,49 @@
                     </Grid>
                     <TextBlock Text="{svc:Text xaml.0078}"
                                FontSize="10" TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}"/>
+                </StackPanel>
+            </Border>
+
+            <!-- 运行日志 -->
+            <Border Margin="0,18,0,0" Padding="14" CornerRadius="{DynamicResource RadiusSmall}"
+                    Background="{DynamicResource BackgroundSurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="{svc:Text xaml.0079}" FontSize="13" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    <TextBlock Text="{svc:Text xaml.0080}" FontSize="10" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextMutedBrush}"/>
+
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="{svc:Text xaml.0081}" FontSize="11"
+                                   VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding LogLevels}"
+                                  SelectedItem="{Binding SelectedLogLevel, Mode=TwoWay}"
+                                  MinWidth="110" FontSize="11" HorizontalAlignment="Left">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate DataType="vm:LogLevelChoice">
+                                    <TextBlock Text="{Binding Label}" FontSize="11"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <Button Grid.Column="2" Content="{svc:Text xaml.0083}" Command="{Binding OpenLogDirectoryCommand}"
+                                Padding="10,5" FontSize="11"/>
+                        <Button Grid.Column="3" Content="{svc:Text xaml.0084}" Command="{Binding RefreshLogsCommand}"
+                                Padding="10,5" FontSize="11"/>
+                    </Grid>
+
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{svc:Text xaml.0082}" FontSize="10"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBlock Text="{Binding LogDirectory}" FontSize="10" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextMutedBrush}"/>
+                    </StackPanel>
+
+                    <TextBox Text="{Binding RecentLogs}" IsReadOnly="True" AcceptsReturn="True"
+                             TextWrapping="Wrap" Height="170" FontSize="10"
+                             FontFamily="Consolas,Monaco,monospace"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"/>
                 </StackPanel>
             </Border>
         </StackPanel>

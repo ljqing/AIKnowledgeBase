@@ -15,12 +15,15 @@ using Microsoft.Extensions.DependencyInjection;
 /// <summary>应用服务组装：把 Core 接口绑定到 Infrastructure 实现。</summary>
 public static class ServiceRegistration
 {
-    public static IServiceProvider Build(AppConfig config)
+    public static IServiceProvider Build(AppConfig config, IAppLogger? logger = null)
     {
+        var log = logger ?? NullAppLogger.Instance;
         var services = new ServiceCollection();
 
+        services.AddSingleton(log);
         services.AddSingleton(config);
-        services.AddSingleton<AppDbContext>(_ => new AppDbContext(config.DatabasePath, config.VectorExtensionPath));
+        services.AddSingleton<AppDbContext>(_ =>
+            new AppDbContext(config.DatabasePath, config.VectorExtensionPath, log));
         services.AddSingleton<IChatStore, SqliteChatStore>();
 
         // 下载器链路：共享一个 OllamaClient（含 BaseAddress），其余按职责拆分
@@ -74,20 +77,32 @@ public static class ServiceRegistration
             sp.GetRequiredService<IDocumentStore>(),
             sp.GetRequiredService<IEmbeddingProvider>(),
             config.TopK,
-            sp.GetService<QueryExpander>()));
+            sp.GetService<QueryExpander>(),
+            log,
+            config.RetrievalFallbackEnabled,
+            config.RetrievalRelaxedMinScore,
+            config.RetrievalAutoExpansion));
         services.AddSingleton<IndexingService>(sp => new IndexingService(
             sp.GetRequiredService<IDocumentParser>(),
             sp.GetRequiredService<ITextChunker>(),
             sp.GetRequiredService<IDocumentStore>(),
             sp.GetRequiredService<IVectorStore>(),
             sp.GetRequiredService<IEmbeddingProvider>(),
-            new ChunkOptions { MaxTokens = config.ChunkTokens, OverlapTokens = config.OverlapTokens }));
+            new ChunkOptions { MaxTokens = config.ChunkTokens, OverlapTokens = config.OverlapTokens },
+            log));
 
         // 推理引擎：本地 Ollama + 在线 API，对话页按选择调用
         services.AddSingleton<OllamaInferenceEngine>(sp => new OllamaInferenceEngine(
-            sp.GetRequiredService<OllamaClient>(), config.LocalChatModel));
+            sp.GetRequiredService<OllamaClient>(), config.LocalChatModel, log));
         services.AddSingleton<OnlineInferenceEngine>();
         services.AddSingleton<IInferenceEngine>(sp => sp.GetRequiredService<OnlineInferenceEngine>());
+
+        // 引擎连通性探测：对话页据此显示状态、自动切换并禁用不可用的对话
+        services.AddSingleton<IEngineHealthService>(sp => new EngineHealthService(
+            sp.GetRequiredService<OllamaClient>(),
+            sp.GetRequiredService<OnlineApiService>(),
+            config.EngineCheckTimeoutMs,
+            log));
 
         // 分层记忆系统（工作/情景/语义/感知），全部落在同一个 SQLite
         services.AddSingleton<SqliteMemoryStore>();
@@ -98,7 +113,9 @@ public static class ServiceRegistration
                 WorkingMemoryCapacity = config.WorkingMemoryCapacity,
                 WorkingMemoryTtlMinutes = config.WorkingMemoryTtlMinutes,
                 AutoRecord = config.MemoryAutoRecord
-            }));
+            },
+            // 记忆向量召回：与知识库共用同一个 Embedding；不可用时记忆自动降级纯词法
+            sp.GetRequiredService<IEmbeddingProvider>()));
         services.AddSingleton<MemoryTool>();
 
         // Agent 工具：时间 + 无头浏览器联网搜索 + IP 归属地 + 天气查询
@@ -112,7 +129,7 @@ public static class ServiceRegistration
         // 新增工具只需实现 IAgentTool 并在此加一行 Register，管理器与编排器都不用改。
         services.AddSingleton<IToolManager>(sp =>
         {
-            var tools = new ToolManager();
+            var tools = new ToolManager { Logger = log };
             tools.Register(new KnowledgeSearchTool(sp.GetRequiredService<IRetrievalService>()));
             tools.Register(new MemoryTool(sp.GetRequiredService<IMemoryManager>()));
             tools.Register(sp.GetRequiredService<TimeTool>());

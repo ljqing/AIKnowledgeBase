@@ -5,7 +5,7 @@
 ![.NET](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet)
 ![Avalonia](https://img.shields.io/badge/Avalonia-12.1.6-8B5CF6)
 ![sqlite-vec](https://img.shields.io/badge/vector%20db-sqlite--vec%200.1.9-2E5D4E)
-![Tests](https://img.shields.io/badge/tests-78%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-183%20passed-brightgreen)
 
 ---
 
@@ -19,10 +19,11 @@
 - **OCR 识别** — Tesseract 5 + `chi_sim` 语言包，处理图片与扫描版 PDF；识别失败不阻断文档索引。
 - **RAG 问答与引用溯源** — 检索 TopK 片段注入上下文，回答标注来源文档与页码/段落；带相关性门槛，无关问题不会误显示来源。
 - **混合检索增强**（可选） — RRF 融合、MQE 多查询扩展、HyDE 假设文档嵌入；关闭时行为与基础检索完全一致。
-- **四层记忆系统** — 工作 / 情景 / 语义 / 感知记忆，支持 TTL、容量淘汰、整合与遗忘；对话前召回相关记忆，回答后自动沉淀。
+- **四层记忆系统** — 工作 / 情景 / 语义 / 感知记忆，支持 TTL、容量淘汰、整合与遗忘；对话前召回相关记忆（词法 + 向量混合评分、相关性门槛），回答后自动沉淀，长期记忆跨会话可见。
 - **Agent 回答范式** — 直接回答 / ReAct / Plan-and-Solve 三种模式可切换，真正多轮循环调用 `search` 与 `memory` 工具，并实时展示步骤轨迹。
 - **对话体验** — Markdown 渲染（标题、代码、列表、引用、链接）、Enter 发送 / Shift+Enter 换行、会话与消息持久化。
 - **界面** — SukiUI + 定制「知库墨绿 / 米黄」配色，浅色 / 深色双主题，窄窗口适配。
+- **中英文界面** — 顶栏一键切换（按钮显示目标语言代号），设置页亦可下拉选择；文案全部走资源文件，切换后立即生效并记住选择。
 
 ## 界面预览
 
@@ -51,7 +52,7 @@
 | `AIKnowledgeBase.Core` | 实体、DTO、枚举与抽象接口，不依赖任何基础设施 |
 | `AIKnowledgeBase.Infrastructure` | 持久化、文档解析、OCR、Embedding、推理引擎、检索、记忆、Agent、下载器 |
 | `AIKnowledgeBase.App` | Avalonia 桌面 UI、MVVM、主题、依赖注入组装 |
-| `AIKnowledgeBase.Tests` | xUnit 单元测试与集成测试（78 个） |
+| `AIKnowledgeBase.Tests` | xUnit 单元测试与集成测试（183 个） |
 
 主要依赖：Avalonia 12.1.6、SukiUI 7.0.1、CommunityToolkit.Mvvm 8.4.2、Microsoft.Data.Sqlite 8.0、sqlite-vec 0.1.9、PdfPig 0.1.16、Tesseract 5.2.0、Markdig 0.37、xUnit 2.9.2。
 
@@ -135,10 +136,12 @@ AIKnowledgeBase/
 dotnet test AIKnowledgeBase.slnx --nologo
 ```
 
-当前全量 **78/78 通过**，覆盖文档解析与索引、OCR、下载与断点续传、在线/本地推理、RAG 门槛与混合检索、sqlite-vec KNN 与迁移、记忆系统、Agent 编排与会话持久化。
+当前全量 **183/183 通过**，覆盖文档解析与索引、OCR、下载与断点续传、在线/本地推理、RAG 门槛与混合检索、sqlite-vec KNN 与迁移、记忆系统、Agent 编排与会话持久化。
 
 ## 已知限制
 
+- 语义记忆由规则抽取产生（自我介绍、身份职业、居住地、偏好、"记住…"、长期规则几类表述），不是 LLM 抽取，宁可少记也不误记。
+- 记忆向量召回依赖本地 Embedding 模型；未安装或服务离线时记忆检索自动退回纯词法，不影响对话。
 - 感知记忆目前保存「OCR 文本 + 原图路径」，尚未实现真正的跨模态向量检索。
 - 语义记忆中的「知识图谱」降级为 `knowledgeType` 结构化过滤，未做实体关系抽取。
 - MQE / HyDE 默认关闭，因为会增加 LLM 调用成本。

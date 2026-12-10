@@ -33,58 +33,143 @@
         </DataTemplate>
     </Window.DataTemplates>
 
-    <Grid ColumnDefinitions="224,*">
-        <!-- 侧边栏 -->
-        <Border Grid.Column="0"
-                Background="{DynamicResource BackgroundSidebarBrush}"
-                BorderBrush="{DynamicResource BorderBrush}"
-                BorderThickness="0,0,1,0">
-            <DockPanel LastChildFill="False">
-                <StackPanel DockPanel.Dock="Top" Margin="0,22,0,14">
-                    <StackPanel Orientation="Horizontal" Margin="24,0,0,26" Spacing="11">
-                        <Border Width="34" Height="34" CornerRadius="4"
-                                Background="{DynamicResource BrandBrush}">
-                            <TextBlock Text="{svc:Text xaml.0002}" FontSize="19" FontWeight="Bold"
-                                       Foreground="{DynamicResource BrandForegroundBrush}"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="{svc:Text xaml.0003}" FontSize="17" FontWeight="Bold"
-                                       FontFamily="{DynamicResource FontDisplay}"
-                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
-                            <TextBlock Text="LOCAL KNOWLEDGE" FontSize="9" Opacity="0.6"
-                                       FontFamily="{DynamicResource FontMono}"
-                                       Foreground="{DynamicResource TextMutedBrush}"/>
-                        </StackPanel>
+    <Grid ColumnDefinitions="Auto,*">
+        <!-- 侧边栏：展开态 224px 完整导航 / 折叠态 48px 窄条，两态互斥 -->
+        <Grid Grid.Column="0">
+            <!-- 展开态 -->
+            <Border Width="224" IsVisible="{Binding !IsSidebarCollapsed}"
+                    Background="{DynamicResource BackgroundSidebarBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="0,0,1,0">
+                <DockPanel LastChildFill="False">
+                    <StackPanel DockPanel.Dock="Top" Margin="0,22,0,14">
+                        <Grid ColumnDefinitions="*,Auto" Margin="20,0,12,26">
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="11">
+                                <Border Width="34" Height="34" CornerRadius="4"
+                                        Background="{DynamicResource BrandBrush}">
+                                    <TextBlock Text="{svc:Text xaml.0002}" FontSize="19" FontWeight="Bold"
+                                               Foreground="{DynamicResource BrandForegroundBrush}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{svc:Text xaml.0003}" FontSize="17" FontWeight="Bold"
+                                               FontFamily="{DynamicResource FontDisplay}"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Text="LOCAL KNOWLEDGE" FontSize="9" Opacity="0.6"
+                                               FontFamily="{DynamicResource FontMono}"
+                                               Foreground="{DynamicResource TextMutedBrush}"/>
+                                </StackPanel>
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="{svc:Text sidebar.collapseGlyph}"
+                                    Command="{Binding ToggleSidebarCommand}"
+                                    ToolTip.Tip="{svc:Text sidebar.collapse}"
+                                    Width="26" Height="26" Padding="0" FontSize="14"
+                                    VerticalAlignment="Center" HorizontalAlignment="Right"
+                                    Background="Transparent"
+                                    Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </Grid>
+
+                        <Button Classes="nav" Margin="0,0,0,2" Height="36" HorizontalAlignment="Stretch"
+                                Command="{Binding NavigateCommand}" CommandParameter="knowledge">
+                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                <PathIcon Width="16" Height="16" Data="M4 4h7a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4V4zm16 0h-7a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h7V4z"/>
+                                <TextBlock Text="{svc:Text nav.knowledge}" FontSize="13"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="nav" Margin="0,0,0,2" Height="36" HorizontalAlignment="Stretch"
+                                Command="{Binding NavigateCommand}" CommandParameter="documents">
+                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                <PathIcon Width="16" Height="16" Data="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm0 6h6M8 13h8M8 17h8"/>
+                                <TextBlock Text="{svc:Text nav.documents}" FontSize="13"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="nav" Margin="0,0,0,2" Height="36" HorizontalAlignment="Stretch"
+                                Command="{Binding NavigateCommand}" CommandParameter="chat">
+                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                <PathIcon Width="16" Height="16" Data="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2z"/>
+                                <TextBlock Text="{svc:Text nav.chat}" FontSize="13"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="nav" Margin="0,0,0,2" Height="36" HorizontalAlignment="Stretch"
+                                Command="{Binding NavigateCommand}" CommandParameter="models">
+                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                <PathIcon Width="16" Height="16" Data="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+                                <TextBlock Text="{svc:Text nav.models}" FontSize="13"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="nav" Margin="0,0,0,2" Height="36" HorizontalAlignment="Stretch"
+                                Command="{Binding NavigateCommand}" CommandParameter="settings">
+                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                <PathIcon Width="16" Height="16" Data="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94L14.4 2.81a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41L9.26 5.35c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.49.49 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96a.49.49 0 0 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/>
+                                <TextBlock Text="{svc:Text nav.settings}" FontSize="13"/>
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
 
-                    <Button Content="{svc:Text nav.knowledge}" Classes="nav" Margin="0,0,0,2" Height="36" HorizontalAlignment="Stretch"
-                            Command="{Binding NavigateCommand}" CommandParameter="knowledge"/>
-                    <Button Content="{svc:Text nav.documents}" Classes="nav" Margin="0,0,0,2" Height="36" HorizontalAlignment="Stretch"
-                            Command="{Binding NavigateCommand}" CommandParameter="documents"/>
-                    <Button Content="{svc:Text nav.chat}" Classes="nav" Margin="0,0,0,2" Height="36" HorizontalAlignment="Stretch"
-                            Command="{Binding NavigateCommand}" CommandParameter="chat"/>
-                    <Button Content="{svc:Text nav.models}" Classes="nav" Margin="0,0,0,2" Height="36" HorizontalAlignment="Stretch"
-                            Command="{Binding NavigateCommand}" CommandParameter="models"/>
-                    <Button Content="{svc:Text nav.settings}" Classes="nav" Margin="0,0,0,2" Height="36" HorizontalAlignment="Stretch"
-                            Command="{Binding NavigateCommand}" CommandParameter="settings"/>
-                </StackPanel>
+                    <TextBlock DockPanel.Dock="Bottom" Text="{Binding VersionText}"
+                               Margin="24,0,0,18" FontSize="10" FontFamily="{DynamicResource FontMono}"
+                               Foreground="{DynamicResource TextMutedBrush}"/>
+                </DockPanel>
+            </Border>
 
-                <TextBlock DockPanel.Dock="Bottom" Text="{Binding VersionText}"
-                           Margin="24,0,0,18" FontSize="10" FontFamily="{DynamicResource FontMono}"
-                           Foreground="{DynamicResource TextMutedBrush}"/>
-            </DockPanel>
-        </Border>
+            <!-- 折叠态窄条：保留展开入口与五个单字导航，仍可切换页面 -->
+            <Border Width="48" IsVisible="{Binding IsSidebarCollapsed}"
+                    Background="{DynamicResource BackgroundSidebarBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="0,0,1,0">
+                <StackPanel Margin="0,14,0,0" Spacing="4">
+                    <Button Content="{svc:Text sidebar.expandGlyph}"
+                            Command="{Binding ToggleSidebarCommand}"
+                            ToolTip.Tip="{svc:Text sidebar.expand}"
+                            Width="32" Height="30" Padding="0" FontSize="14"
+                            HorizontalAlignment="Center" HorizontalContentAlignment="Center"
+                            Background="Transparent"
+                            Foreground="{DynamicResource BrandBrush}"/>
+                    <Border Height="1" Margin="8,6" Background="{DynamicResource BorderBrush}"/>
+                    <Button Classes="nav" ToolTip.Tip="{svc:Text nav.knowledge}" Margin="4,0" Height="34"
+                            Padding="0" HorizontalContentAlignment="Center" HorizontalAlignment="Stretch"
+                            Command="{Binding NavigateCommand}" CommandParameter="knowledge">
+                        <PathIcon Width="18" Height="18" Data="M4 4h7a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4V4zm16 0h-7a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h7V4z"/>
+                    </Button>
+                    <Button Classes="nav" ToolTip.Tip="{svc:Text nav.documents}" Margin="4,0" Height="34"
+                            Padding="0" HorizontalContentAlignment="Center" HorizontalAlignment="Stretch"
+                            Command="{Binding NavigateCommand}" CommandParameter="documents">
+                        <PathIcon Width="18" Height="18" Data="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm0 6h6M8 13h8M8 17h8"/>
+                    </Button>
+                    <Button Classes="nav" ToolTip.Tip="{svc:Text nav.chat}" Margin="4,0" Height="34"
+                            Padding="0" HorizontalContentAlignment="Center" HorizontalAlignment="Stretch"
+                            Command="{Binding NavigateCommand}" CommandParameter="chat">
+                        <PathIcon Width="18" Height="18" Data="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2z"/>
+                    </Button>
+                    <Button Classes="nav" ToolTip.Tip="{svc:Text nav.models}" Margin="4,0" Height="34"
+                            Padding="0" HorizontalContentAlignment="Center" HorizontalAlignment="Stretch"
+                            Command="{Binding NavigateCommand}" CommandParameter="models">
+                        <PathIcon Width="18" Height="18" Data="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+                    </Button>
+                    <Button Classes="nav" ToolTip.Tip="{svc:Text nav.settings}" Margin="4,0" Height="34"
+                            Padding="0" HorizontalContentAlignment="Center" HorizontalAlignment="Stretch"
+                            Command="{Binding NavigateCommand}" CommandParameter="settings">
+                        <PathIcon Width="18" Height="18" Data="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94L14.4 2.81a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41L9.26 5.35c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.49.49 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96a.49.49 0 0 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/>
+                    </Button>
+                </StackPanel>
+            </Border>
+        </Grid>
 
         <!-- 主区 -->
         <Grid Grid.Column="1" RowDefinitions="60,*">
             <Border Grid.Row="0" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
                     Background="{DynamicResource BackgroundSurfaceBrush}">
-                <Grid ColumnDefinitions="*,Auto" Margin="28,0">
+                <Grid ColumnDefinitions="*,Auto,Auto" Margin="28,0">
                     <TextBlock Grid.Column="0" Text="{Binding PageTitle}" VerticalAlignment="Center"
                                FontFamily="{DynamicResource FontDisplay}" FontSize="16" FontWeight="Bold"
                                Foreground="{DynamicResource TextPrimaryBrush}"/>
-                    <TextBlock Grid.Column="1" Text="{svc:Text xaml.0009}"
+                    <!-- 语言切换：显示点一下会切到的语言代号（中 / EN），悬停提示写明目标语言 -->
+                    <Button Grid.Column="1" Classes="lang" Content="{Binding LanguageToggleLabel}"
+                            Command="{Binding ToggleLanguageCommand}"
+                            ToolTip.Tip="{Binding LanguageToggleTip}"
+                            Width="38" Height="24" Margin="0,0,12,0" VerticalAlignment="Center"
+                            Cursor="Hand"/>
+                    <TextBlock Grid.Column="2" Text="{svc:Text xaml.0009}"
                                VerticalAlignment="Center" FontFamily="{DynamicResource FontMono}" FontSize="10"
                                Foreground="{DynamicResource TextMutedBrush}"/>
                 </Grid>

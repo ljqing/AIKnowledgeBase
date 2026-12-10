@@ -80,6 +80,30 @@ public class TextResourcesTests
         Assert.Contains("全部知识库", summary);
     }
 
+    /// <summary>主侧边栏与会话列表折叠态的按钮文案必须可解析，避免按钮直接显示 key。</summary>
+    [Fact]
+    public void SidebarCollapseKeys_AreResolvable()
+    {
+        Texts.Load();
+        foreach (var key in new[]
+                 {
+                     "sidebar.collapse", "sidebar.expand",
+                     "sidebar.collapseGlyph", "sidebar.expandGlyph",
+                     "sidebar.compact.knowledge", "sidebar.compact.documents",
+                     "sidebar.compact.chat", "sidebar.compact.models",
+                     "sidebar.compact.settings",
+                     "chat.conversations.collapse", "chat.conversations.expand"
+                 })
+        {
+            Assert.True(Texts.Contains(key), key);
+            Assert.NotEqual(key, Texts.Get(key));
+        }
+
+        Assert.Equal("«", Texts.Get("sidebar.collapseGlyph"));
+        Assert.Equal("»", Texts.Get("sidebar.expandGlyph"));
+        Assert.Single(Texts.Get("sidebar.compact.chat"));
+    }
+
     /// <summary>
     /// 防止把 XAML 标记扩展（如带 StringFormat 的 Binding）误当成静态文案抽进资源文件，
     /// 否则界面会直接显示绑定表达式原文。

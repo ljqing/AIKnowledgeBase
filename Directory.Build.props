@@ -18,5 +18,9 @@
              Link="Strings/zh-CN.json"
              CopyToOutputDirectory="PreserveNewest"
              Condition="Exists('$(MSBuildThisFileDirectory)strings/zh-CN.json')" />
+    <Content Include="$(MSBuildThisFileDirectory)strings/en-US.json"
+             Link="Strings/en-US.json"
+             CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(MSBuildThisFileDirectory)strings/en-US.json')" />
   </ItemGroup>
 </Project>

@@ -4,7 +4,8 @@ using AIKnowledgeBase.Core.Models;
 
 /// <summary>
 /// 工作记忆：纯内存、容量有限、TTL 自动清理。
-/// 检索采用教程的"词法混合评分"：TF-IDF(0.7) + 关键词(0.3)，再乘时间衰减与重要性权重。
+/// 检索采用词法混合评分（双字词命中 + TF-IDF），再乘时间衰减与重要性权重。
+/// TTL 按"最后一次访问"计算：会话持续进行时，上下文不会因为超过固定时长被整段清空。
 /// </summary>
 public sealed class WorkingMemory
 {
@@ -42,32 +43,44 @@ public sealed class WorkingMemory
         var docs = _items.Select(i => (IReadOnlyList<string>)LexicalScorer.Tokenize(i.Content)).ToList();
         var idf = LexicalScorer.BuildIdf(docs);
         var reference = query.SessionId;
+        var accessTime = now ?? DateTimeOffset.Now;
 
         var hits = new List<MemoryHit>();
         for (var i = 0; i < _items.Count; i++)
         {
             var item = _items[i];
             if (item.Importance < query.MinImportance) continue;
-            if (reference.HasValue && item.SessionId.HasValue && item.SessionId != reference) continue;
             if (query.Kinds is { Count: > 0 } && !query.Kinds.Contains(item.Kind)) continue;
 
-            var tfidf = LexicalScorer.TfidfCosine(queryTokens, docs[i], idf);
-            var keyword = LexicalScorer.KeywordCoverage(queryTokens, docs[i]);
-            var baseRelevance = tfidf > 0 ? tfidf * 0.7 + keyword * 0.3 : keyword;
-            if (baseRelevance <= 0) continue;
+            // 工作记忆按会话硬隔离：指定会话时只取本会话；未指定会话时只取会话无关的条目，
+            // 避免一个没带会话的检索（如工具调用参数缺失）把别的会话内容捞出来
+            if (reference.HasValue)
+            {
+                if (item.SessionId.HasValue && item.SessionId != reference) continue;
+            }
+            else if (item.SessionId.HasValue) continue;
 
-            var decay = LexicalScorer.TimeDecay(item.CreatedAt, _config.WorkingHalfLifeMinutes, now);
+            var baseRelevance = LexicalScorer.Relevance(queryTokens, docs[i], idf);
+            if (baseRelevance <= 0 || baseRelevance < query.MinScore) continue;
+
+            var decay = LexicalScorer.TimeDecay(item.LastAccessedAt,
+                _config.WorkingHalfLifeMinutes, now);
             var score = baseRelevance * decay * LexicalScorer.ImportanceWeight(item.Importance);
-            hits.Add(new MemoryHit { Item = item.Touch(), Score = score });
+            // 记录是不可变 record：必须把 Touch 结果写回列表，否则访问时间/次数只改了副本，
+            // TTL 续期与衰减都看不到"刚被用过"
+            var touched = item.Touch(accessTime);
+            _items[i] = touched;
+            hits.Add(new MemoryHit { Item = touched, Score = score });
         }
 
         return hits.OrderByDescending(h => h.Score).Take(query.Limit).ToList();
     }
 
+    /// <summary>按"最后一次访问"判断是否过期：仍在使用的会话不会被时间切断上下文。</summary>
     public IReadOnlyList<MemoryItem> ListExpired(DateTimeOffset? now = null)
     {
         var cutoff = (now ?? DateTimeOffset.Now).AddMinutes(-_config.WorkingMemoryTtlMinutes);
-        return _items.Where(i => i.CreatedAt < cutoff).ToList();
+        return _items.Where(i => i.LastAccessedAt < cutoff).ToList();
     }
 
     public IReadOnlyList<MemoryItem> ListAll() => _items.ToList();

@@ -4,32 +4,63 @@
              x:Class="AIKnowledgeBase.App.Views.ChatView"
              x:DataType="vm:ChatViewModel" xmlns:svc="using:AIKnowledgeBase.App.Services">
 
-    <Grid ColumnDefinitions="210,*" Margin="16,16,18,14">
+    <Grid ColumnDefinitions="Auto,*" Margin="16,16,18,14">
 
-        <!-- 会话列表 -->
-        <Border Grid.Column="0" Padding="10" CornerRadius="{DynamicResource RadiusMedium}"
-                Background="{DynamicResource BackgroundSurfaceBrush}"
-                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Margin="0,0,12,0">
-            <Grid RowDefinitions="Auto,*,Auto">
-                <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="2,2,2,10">
-                    <TextBlock Grid.Column="0" Text="{svc:Text xaml.0010}" FontSize="13" FontWeight="SemiBold"
-                               VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                    <Button Grid.Column="1" Content="＋" Command="{Binding NewConversationCommand}"
+        <!-- 会话列表侧边栏：展开态 210px / 折叠态 38px 窄条，两态互斥 -->
+        <Grid Grid.Column="0" Margin="0,0,12,0">
+            <!-- 展开态 -->
+            <Border Width="210" Padding="10" CornerRadius="{DynamicResource RadiusMedium}"
+                    Background="{DynamicResource BackgroundSurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                    IsVisible="{Binding !IsConversationListCollapsed}">
+                <Grid RowDefinitions="Auto,*,Auto">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" Margin="2,2,2,10">
+                        <TextBlock Grid.Column="0" Text="{svc:Text xaml.0010}" FontSize="13" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <Button Grid.Column="1" Content="{svc:Text sidebar.collapseGlyph}"
+                                Command="{Binding ToggleConversationListCommand}"
+                                ToolTip.Tip="{svc:Text chat.conversations.collapse}"
+                                Width="24" Height="24" Padding="0" FontSize="13" Margin="0,0,4,0"
+                                Background="Transparent"
+                                Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <Button Grid.Column="2" Content="＋" Command="{Binding NewConversationCommand}"
+                                Width="26" Height="26" Padding="0" FontSize="15"
+                                Background="{DynamicResource BrandBrush}"
+                                Foreground="{DynamicResource BrandForegroundBrush}"
+                                ToolTip.Tip="{svc:Text xaml.0011}"/>
+                    </Grid>
+
+                    <ScrollViewer Grid.Row="1" Margin="0,4,0,0">
+                        <StackPanel x:Name="ConversationList" Spacing="6"/>
+                    </ScrollViewer>
+
+                    <Button Grid.Row="2" Content="{svc:Text xaml.0012}" Command="{Binding DeleteConversationCommand}"
+                            HorizontalAlignment="Stretch" Margin="0,10,0,0" Padding="8,6" FontSize="11"
+                            Background="Transparent" Foreground="{DynamicResource AccentBrush}"/>
+                </Grid>
+            </Border>
+
+            <!-- 折叠态窄条：保留展开入口与新建会话，仍可发起对话 -->
+            <Border Width="38" Padding="6,10" CornerRadius="{DynamicResource RadiusMedium}"
+                    Background="{DynamicResource BackgroundSurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                    IsVisible="{Binding IsConversationListCollapsed}">
+                <StackPanel Spacing="8" HorizontalAlignment="Center">
+                    <Button Content="{svc:Text sidebar.expandGlyph}"
+                            Command="{Binding ToggleConversationListCommand}"
+                            ToolTip.Tip="{svc:Text chat.conversations.expand}"
+                            Width="26" Height="26" Padding="0" FontSize="13"
+                            Background="Transparent"
+                            Foreground="{DynamicResource BrandBrush}"/>
+                    <Border Height="1" Width="20" Background="{DynamicResource BorderBrush}"/>
+                    <Button Content="＋" Command="{Binding NewConversationCommand}"
+                            ToolTip.Tip="{svc:Text xaml.0011}"
                             Width="26" Height="26" Padding="0" FontSize="15"
                             Background="{DynamicResource BrandBrush}"
-                            Foreground="{DynamicResource BrandForegroundBrush}"
-                            ToolTip.Tip="{svc:Text xaml.0011}"/>
-                </Grid>
-
-                <ScrollViewer Grid.Row="1" Margin="0,4,0,0">
-                    <StackPanel x:Name="ConversationList" Spacing="6"/>
-                </ScrollViewer>
-
-                <Button Grid.Row="2" Content="{svc:Text xaml.0012}" Command="{Binding DeleteConversationCommand}"
-                        HorizontalAlignment="Stretch" Margin="0,10,0,0" Padding="8,6" FontSize="11"
-                        Background="Transparent" Foreground="{DynamicResource AccentBrush}"/>
-            </Grid>
-        </Border>
+                            Foreground="{DynamicResource BrandForegroundBrush}"/>
+                </StackPanel>
+            </Border>
+        </Grid>
 
         <!-- 对话主区 -->
         <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto">
@@ -54,50 +85,79 @@
 
                     <!-- 展开态：完整配置 -->
                     <StackPanel Spacing="8" IsVisible="{Binding !IsConfigCollapsed}">
-                        <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" VerticalAlignment="Center">
-                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
-                                <Button Content="{svc:Text xaml.0013}" Command="{Binding UseLocalCommand}"
-                                        FontSize="11" Padding="14,6"
-                                        Background="{DynamicResource BrandBrush}"
-                                        Foreground="{DynamicResource BrandForegroundBrush}"
-                                        IsVisible="{Binding IsLocal}"/>
-                                <Button Content="{svc:Text xaml.0014}" Command="{Binding UseLocalCommand}"
-                                        FontSize="11" Padding="14,6"
-                                        Background="Transparent"
-                                        Foreground="{DynamicResource TextSecondaryBrush}"
-                                        IsVisible="{Binding !IsLocal}"/>
-                                <Button Content="{svc:Text xaml.0015}" Command="{Binding UseOnlineCommand}"
-                                        FontSize="11" Padding="14,6"
-                                        Background="Transparent"
-                                        Foreground="{DynamicResource TextSecondaryBrush}"
-                                        IsVisible="{Binding IsLocal}"/>
-                                <Button Content="{svc:Text xaml.0016}" Command="{Binding UseOnlineCommand}"
-                                        FontSize="11" Padding="14,6"
-                                        Background="{DynamicResource BrandBrush}"
-                                        Foreground="{DynamicResource BrandForegroundBrush}"
-                                        IsVisible="{Binding !IsLocal}"/>
+                        <Grid ColumnDefinitions="*" VerticalAlignment="Center">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="{Binding OnlineSummary}" FontSize="10"
+                                           TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="{svc:Text xaml.0013}" Command="{Binding UseLocalCommand}"
+                                            FontSize="11" Padding="11,5" Margin="0,2,4,2"
+                                            Background="{DynamicResource BrandBrush}"
+                                            Foreground="{DynamicResource BrandForegroundBrush}"
+                                            IsVisible="{Binding IsLocal}"/>
+                                    <Button Content="{svc:Text xaml.0014}" Command="{Binding UseLocalCommand}"
+                                            FontSize="11" Padding="11,5" Margin="0,2,4,2"
+                                            Background="Transparent"
+                                            Foreground="{DynamicResource TextSecondaryBrush}"
+                                            IsVisible="{Binding !IsLocal}"/>
+                                    <Button Content="{svc:Text xaml.0015}" Command="{Binding UseOnlineCommand}"
+                                            FontSize="11" Padding="11,5" Margin="0,2,4,2"
+                                            Background="Transparent"
+                                            Foreground="{DynamicResource TextSecondaryBrush}"
+                                            IsVisible="{Binding IsLocal}"/>
+                                    <Button Content="{svc:Text xaml.0016}" Command="{Binding UseOnlineCommand}"
+                                            FontSize="11" Padding="11,5" Margin="0,2,4,2"
+                                            Background="{DynamicResource BrandBrush}"
+                                            Foreground="{DynamicResource BrandForegroundBrush}"
+                                            IsVisible="{Binding !IsLocal}"/>
+                                    <Button Content="{svc:Text xaml.0018}" Command="{Binding ClearCommand}"
+                                            FontSize="11" Padding="12,5" Margin="0,2,4,2" Background="Transparent"
+                                            Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <Button Content="{Binding ConfigToggleText}"
+                                            Command="{Binding ToggleConfigCommand}"
+                                            FontSize="11" Padding="10,5" Margin="0,2,0,2"
+                                            Background="Transparent"
+                                            Foreground="{DynamicResource BrandBrush}"/>
+                                </WrapPanel>
                             </StackPanel>
-                            <TextBlock Grid.Column="1" Text="{svc:Text xaml.0017}" FontSize="10" Margin="14,0,0,0"
-                                       VerticalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}"/>
-                            <TextBlock Grid.Column="2" Text="{Binding OnlineSummary}" FontSize="10"
-                                       VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            <Button Grid.Column="3" Content="{svc:Text xaml.0018}" Command="{Binding ClearCommand}"
-                                    FontSize="11" Padding="12,5" Background="Transparent"
-                                    Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            <Button Grid.Column="4" Content="{Binding ConfigToggleText}"
-                                    Command="{Binding ToggleConfigCommand}"
-                                    FontSize="11" Padding="10,5" Margin="8,0,0,0"
-                                    Background="Transparent"
-                                    Foreground="{DynamicResource BrandBrush}"/>
                         </Grid>
                         <StackPanel Spacing="6">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
+                            <!-- 就绪：绿点 -->
+                            <StackPanel Orientation="Horizontal" Spacing="8"
+                                        IsVisible="{Binding IsEngineReady}">
                                 <Ellipse Width="8" Height="8" Fill="{DynamicResource SuccessBrush}"/>
                                 <TextBlock Text="{Binding EngineLabel}" FontSize="12"
                                            Foreground="{DynamicResource TextPrimaryBrush}"/>
                             </StackPanel>
+                            <!-- 检测中：灰点 -->
+                            <StackPanel Orientation="Horizontal" Spacing="8"
+                                        IsVisible="{Binding IsEngineChecking}">
+                                <Ellipse Width="8" Height="8" Fill="{DynamicResource TextMutedBrush}"/>
+                                <TextBlock Text="{Binding EngineStatusText}" FontSize="12"
+                                           Foreground="{DynamicResource TextMutedBrush}"/>
+                            </StackPanel>
+                            <!-- 不可用：红点 + 失败详情 + 重新检测 -->
+                            <Grid ColumnDefinitions="Auto,*,Auto" IsVisible="{Binding IsEngineFailed}">
+                                <Ellipse Grid.Column="0" Width="8" Height="8" Margin="0,0,8,0"
+                                         VerticalAlignment="Center" Fill="{DynamicResource DangerBrush}"/>
+                                <TextBlock Grid.Column="1" Text="{Binding EngineStatusText}" FontSize="12"
+                                           TextWrapping="Wrap" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource DangerBrush}"/>
+                                <Button Grid.Column="2" Content="{svc:Text xaml.0085}"
+                                        Command="{Binding RetryEngineCheckCommand}"
+                                        FontSize="11" Padding="10,4" Margin="8,0,0,0"
+                                        Background="Transparent"
+                                        Foreground="{DynamicResource DangerBrush}"/>
+                            </Grid>
+                            <TextBlock Text="{Binding LocalIssueText}" FontSize="11"
+                                       TextWrapping="Wrap" IsVisible="{Binding IsLocalUnavailable}"
+                                       Foreground="{DynamicResource DangerBrush}"/>
                             <TextBlock Text="{Binding Hint}" FontSize="11"
                                        TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}"/>
+                            <TextBlock Text="{Binding EngineErrorText}" FontSize="10"
+                                       TextWrapping="Wrap" IsVisible="{Binding IsEngineFailed}"
+                                       Foreground="{DynamicResource DangerBrush}"/>
                         </StackPanel>
                         <StackPanel Spacing="6">
                             <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -118,7 +178,7 @@
                                           Foreground="{DynamicResource TextSecondaryBrush}"/>
                                 <ComboBox ItemsSource="{Binding KnowledgeBaseChoices}"
                                           SelectedItem="{Binding SelectedKnowledgeBase, Mode=TwoWay}"
-                                          Width="130" Height="28" FontSize="11" Margin="0,2,0,2"
+                                          MinWidth="130" Height="28" FontSize="11" Margin="0,2,0,2"
                                           IsEnabled="{Binding UseKnowledgeBase}">
                                     <ComboBox.ItemTemplate>
                                         <DataTemplate DataType="vm:KnowledgeBaseChoiceViewModel">
@@ -148,7 +208,8 @@
                     BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
                 <Grid RowDefinitions="Auto,Auto">
                     <TextBox Grid.Row="0" Text="{Binding Input}" AcceptsReturn="True"
-                             PlaceholderText="{svc:Text xaml.0021}"
+                             PlaceholderText="{Binding InputPlaceholder}"
+                             IsEnabled="{Binding CanChat}"
                              MinHeight="52" MaxHeight="140" FontSize="13"
                              Foreground="{DynamicResource TextPrimaryBrush}"
                              x:Name="InputBox"/>

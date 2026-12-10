@@ -1,5 +1,7 @@
 namespace AIKnowledgeBase.Infrastructure.Persistence;
 
+using AIKnowledgeBase.Core;
+using AIKnowledgeBase.Core.Abstractions;
 using AIKnowledgeBase.Infrastructure.AI;
 using Microsoft.Data.Sqlite;
 
@@ -11,7 +13,7 @@ public sealed class AppDbContext : IDisposable
 {
     private readonly SqliteConnection _connection;
 
-    public AppDbContext(string databasePath, string? vectorExtensionPath = null)
+    public AppDbContext(string databasePath, string? vectorExtensionPath = null, IAppLogger? logger = null)
     {
         var directory = Path.GetDirectoryName(databasePath);
         if (!string.IsNullOrEmpty(directory))
@@ -26,6 +28,9 @@ public sealed class AppDbContext : IDisposable
         // 由 SqliteVecVectorStore 自动降级到纯托管扫描。
         VectorExtensionAvailable = SqliteVecLoader.TryLoad(_connection, vectorExtensionPath, out var error);
         VectorExtensionError = error;
+        if (!VectorExtensionAvailable)
+            (logger ?? NullAppLogger.Instance).Warn("Database",
+                Texts.Format("log.db.vecFallback", error ?? ""));
 
         InitializeSchema();
     }

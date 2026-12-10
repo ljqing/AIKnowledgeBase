@@ -50,6 +50,8 @@ public sealed record AgentRequest
     public required string Question { get; init; }
     public required IReadOnlyList<ChatMessage> History { get; init; }
     public required AgentMode Mode { get; init; }
+    /// <summary>当前会话 Id：记忆工具据此隔离工作记忆、标注记忆归属。</summary>
+    public Guid? SessionId { get; init; }
     /// <summary>为空表示检索全部知识库。</summary>
     public Guid? KnowledgeBaseId { get; init; }
     /// <summary>关闭后模型不再获得 search 工具，按通用知识推理。</summary>

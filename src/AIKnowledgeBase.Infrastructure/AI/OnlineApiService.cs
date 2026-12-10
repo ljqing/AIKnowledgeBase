@@ -53,26 +53,40 @@ public sealed class OnlineApiService
     /// <summary>
     /// 连通性测试：GET {baseUrl}/models，带 Bearer Key。
     /// OpenAI 兼容 Provider 普遍支持该端点，成功返回即视为地址与密钥有效。
+    /// 可选注入 HttpClient（例如健康探测复用短超时实例）；传入的实例不会被释放。
     /// </summary>
-    public async Task<(bool Ok, string Message)> TestAsync(string baseUrl, string? apiKey, CancellationToken ct)
+    public async Task<(bool Ok, string Message)> TestAsync(
+        string baseUrl, string? apiKey, CancellationToken ct, HttpClient? http = null)
+    {
+        var (ok, key, args) = await TestWithReasonAsync(baseUrl, apiKey, ct, http).ConfigureAwait(false);
+        return (ok, Texts.Format(key, args.Cast<object?>().ToArray()));
+    }
+
+    /// <summary>
+    /// 与 <see cref="TestAsync"/> 同一次探测，但返回"资源键 + 参数"，
+    /// 便于调用方在切换界面语言后重新取词。
+    /// </summary>
+    public async Task<(bool Ok, string Key, string?[] Args)> TestWithReasonAsync(
+        string baseUrl, string? apiKey, CancellationToken ct, HttpClient? http = null)
     {
         if (string.IsNullOrWhiteSpace(baseUrl))
-            return (false, Texts.Get("onlineapi.0212"));
+            return (false, "onlineapi.0212", Array.Empty<string?>());
         if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
-            return (false, Texts.Get("onlineapi.0213"));
+            return (false, "onlineapi.0213", Array.Empty<string?>());
 
         try
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+            using var owned = http is null ? new HttpClient { Timeout = TimeSpan.FromSeconds(10) } : null;
+            var client = http ?? owned!;
             using var req = new HttpRequestMessage(HttpMethod.Get, TrimEnd(baseUrl) + "/models");
             if (!string.IsNullOrWhiteSpace(apiKey))
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
 
-            using var resp = await http.SendAsync(req, ct);
+            using var resp = await client.SendAsync(req, ct);
             var body = await resp.Content.ReadAsStringAsync(ct);
             if (resp.IsSuccessStatusCode)
-                return (true, Texts.Format("onlineapi.0214", (int)resp.StatusCode));
+                return (true, "onlineapi.0214", new[] { ((int)resp.StatusCode).ToString() });
 
             // 尽力解析错误体里的 message 字段
             string? detail = null;
@@ -85,15 +99,17 @@ public sealed class OnlineApiService
             }
             catch (JsonException) { /* 非 JSON 响应直接用状态码 */ }
 
-            return (false, Texts.Format("onlineapi.0215", (int)resp.StatusCode, (!string.IsNullOrWhiteSpace(detail) ? "：" + detail : "")));
+            return (false, "onlineapi.0215",
+                new[] { ((int)resp.StatusCode).ToString(), string.IsNullOrWhiteSpace(detail) ? "" : "：" + detail });
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return (false, Texts.Get("onlineapi.0216"));
+            return (false, "onlineapi.0216", Array.Empty<string?>());
         }
-        catch (HttpRequestException ex)
+        catch (HttpRequestException)
         {
-            return (false, Texts.Format("onlineapi.0217", ex.Message));
+            // 不把 ex.Message 拼进界面：那是操作系统/HttpClient 的本地化文本，不随界面语言变化
+            return (false, "onlineapi.0217", Array.Empty<string?>());
         }
     }
 

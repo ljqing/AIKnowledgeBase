@@ -17,6 +17,9 @@ public sealed class ToolManager : IToolManager
 {
     private readonly Dictionary<string, IAgentTool> _tools = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>日志器由装配层属性注入：保持无参构造，不把任何依赖塞进构造函数。</summary>
+    public IAppLogger Logger { get; set; } = NullAppLogger.Instance;
+
     public IReadOnlyList<IAgentTool> Tools => _tools.Values.ToList();
 
     public IAgentTool? Find(string name) => _tools.TryGetValue(name, out var tool) ? tool : null;
@@ -46,15 +49,20 @@ public sealed class ToolManager : IToolManager
         AgentAction action, AgentRequest request, CancellationToken ct)
     {
         if (!_tools.TryGetValue(action.ToolName, out var tool))
+        {
+            Logger.Warn("Tools", Texts.Format("log.tool.unknown", action.ToolName));
             return new ToolExecutionResult
             {
                 Observation = Texts.Get("tool.0320"),
                 Failed = true
             };
+        }
 
         try
         {
-            return await tool.ExecuteAsync(action.Input, request, ct).ConfigureAwait(false);
+            var result = await tool.ExecuteAsync(action.Input, request, ct).ConfigureAwait(false);
+            Logger.Debug("Tools", Texts.Format("log.tool.ok", action.ToolName));
+            return result;
         }
         catch (OperationCanceledException)
         {
@@ -62,6 +70,7 @@ public sealed class ToolManager : IToolManager
         }
         catch (Exception ex)
         {
+            Logger.Error("Tools", Texts.Format("log.tool.failed", action.ToolName), ex);
             return new ToolExecutionResult
             {
                 Observation = Texts.Format("tool.0321", ex.Message),

@@ -98,6 +98,48 @@ public static class LexicalScorer
         return query.Count(set.Contains) / (double)query.Count;
     }
 
+    /// <summary>
+    /// 记忆相关性打分：以中文双字词命中率为主、单字与英文词为辅，再叠加 TF-IDF 余弦。
+    /// 旧实现把单字和双字混在一起算覆盖率，长问句里的"的/是/我"等单字会把命中率稀释到门槛以下，
+    /// 造成明明相关的记忆召不回；这里把双字词单独提权。
+    /// </summary>
+    public static double Relevance(
+        IReadOnlyList<string> queryTokens, IReadOnlyList<string> docTokens,
+        IReadOnlyDictionary<string, double> idf)
+    {
+        var query = queryTokens.Distinct().ToList();
+        if (query.Count == 0) return 0;
+
+        var docSet = new HashSet<string>(docTokens);
+        var bigrams = query.Where(IsCjkBigram).ToList();
+        var words = query.Where(t => !IsCjkBigram(t)).ToList();
+
+        var bigramHit = bigrams.Count == 0 ? 0 : bigrams.Count(docSet.Contains) / (double)bigrams.Count;
+        var wordHit = words.Count == 0 ? 0 : words.Count(docSet.Contains) / (double)words.Count;
+        var tfidf = TfidfCosine(queryTokens, docTokens, idf);
+
+        // 有双字词时以双字词为主；纯单字/英文查询（如"猫"、"C#"）退回词命中率
+        return bigrams.Count > 0
+            ? Math.Clamp(bigramHit * 0.65 + wordHit * 0.15 + tfidf * 0.2, 0, 1)
+            : Math.Clamp(wordHit * 0.8 + tfidf * 0.2, 0, 1);
+    }
+
+    private static bool IsCjkBigram(string token)
+        => token.Length == 2 && IsCjkChar(token[0]) && IsCjkChar(token[1]);
+
+    private static bool IsCjkChar(char c) => c is >= '一' and <= '鿿';
+
+    /// <summary>
+    /// 把余弦相似度按门槛归一到 0..1：低于 gate 视为无关，[gate,1] 线性映射。
+    /// 直接拿原始余弦当相关性会和词法分数不同量纲，排序会失真。
+    /// </summary>
+    public static double NormalizeCosine(double cosine, double gate = 0.5)
+    {
+        if (cosine <= gate) return 0;
+        if (gate >= 1) return cosine >= gate ? 1 : 0;
+        return Math.Clamp((cosine - gate) / (1 - gate), 0, 1);
+    }
+
     /// <summary>时间衰减 exp(-ln2 × age / halfLife)，半衰期默认 30 分钟。</summary>
     public static double TimeDecay(DateTimeOffset timestamp, double halfLifeMinutes = 30,
         DateTimeOffset? now = null)

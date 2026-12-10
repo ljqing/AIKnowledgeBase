@@ -19,6 +19,7 @@ public sealed class IndexingService
     private readonly IDocumentStore _store;
     private readonly IVectorStore _vectors;
     private readonly ChunkOptions _options;
+    private readonly IAppLogger _log;
 
     public IndexingService(
         IDocumentParser parser,
@@ -26,7 +27,8 @@ public sealed class IndexingService
         IDocumentStore store,
         IVectorStore vectors,
         IEmbeddingProvider? embedding = null,
-        ChunkOptions? options = null)
+        ChunkOptions? options = null,
+        IAppLogger? logger = null)
     {
         _parser = parser;
         _chunker = chunker;
@@ -34,6 +36,7 @@ public sealed class IndexingService
         _vectors = vectors;
         _embedding = embedding;
         _options = options ?? new ChunkOptions();
+        _log = logger ?? NullAppLogger.Instance;
     }
 
     /// <summary>进度回调：状态 + 说明，供 UI 实时展示。</summary>
@@ -45,6 +48,7 @@ public sealed class IndexingService
         bool force = false)
     {
         var fileName = Path.GetFileName(filePath);
+        _log.Info("Indexing", Texts.Format("log.index.start", fileName));
         var document = new Document
         {
             KnowledgeBaseId = knowledgeBaseId,
@@ -112,6 +116,7 @@ public sealed class IndexingService
                 catch (Exception ex)
                 {
                     document.ErrorMessage = Texts.Format("indexing.0201", ex.Message);
+                    _log.Warn("Indexing", Texts.Get("log.index.embeddingFallback"), ex);
                 }
             }
             else
@@ -124,10 +129,12 @@ public sealed class IndexingService
             document.IndexedAt = DateTimeOffset.Now;
             await _store.UpdateDocumentAsync(document, ct);
             progress?.Report((DocumentStatus.Indexed, Texts.Format("indexing.0203", bound.Count)));
+            _log.Info("Indexing", Texts.Format("log.index.done", fileName, bound.Count));
             return document;
         }
         catch (Exception ex)
         {
+            _log.Error("Indexing", Texts.Format("log.index.failed", fileName), ex);
             document.Status = DocumentStatus.Failed;
             document.ErrorMessage = ex.Message;
             document.IndexedAt = DateTimeOffset.Now;
@@ -141,6 +148,7 @@ public sealed class IndexingService
         IProgress<(DocumentStatus Status, string Message)>? progress = null,
         CancellationToken ct = default)
     {
+        _log.Info("Indexing", Texts.Format("log.index.reindex", document.FileName));
         // 先清理旧分块与向量，再走完整索引流程
         await _vectors.DeleteByDocumentAsync(document.Id, ct);
         await _store.DeleteChunksAsync(document.Id, ct);

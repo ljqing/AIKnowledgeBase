@@ -34,13 +34,39 @@ public sealed partial class ModelLibraryViewModel : ViewModelBase
         _ = LoadAsync();
     }
 
-    /// <summary>预置候选模型；sourceUrl 为空者走 Ollama pull。</summary>
-    private static readonly (string Tag, string Name, ModelKind Kind, string? Url)[] Catalog =
+    /// <summary>预置候选模型；sourceUrl 为空者走 Ollama pull。名称随界面语言重建。</summary>
+    private static (string Tag, string Name, ModelKind Kind, string? Url)[] BuildCatalog() => new[]
     {
-        ("qwen2.5:7b", Texts.Get("modellibrary.0098"), ModelKind.Generate, null),
-        ("qwen2.5:1.5b", Texts.Get("modellibrary.0099"), ModelKind.Generate, null),
-        ("bge-m3:latest", Texts.Get("modellibrary.0100"), ModelKind.Embedding, null),
+        ("qwen2.5:7b", Texts.Get("modellibrary.0098"), ModelKind.Generate, (string?)null),
+        ("qwen2.5:1.5b", Texts.Get("modellibrary.0099"), ModelKind.Generate, (string?)null),
+        ("bge-m3:latest", Texts.Get("modellibrary.0100"), ModelKind.Embedding, (string?)null),
     };
+
+    /// <summary>
+    /// 语言切换后就地刷新列表文案：候选名称、状态文本。只改文本不重查数据库，
+    /// 也不会把用户刚添加的直连候选丢掉。
+    /// </summary>
+    protected override void OnLanguageChanged()
+    {
+        var catalog = BuildCatalog();
+        foreach (var item in Models)
+        {
+            if (item.IsCandidate)
+            {
+                item.StatusText = string.IsNullOrWhiteSpace(item.SourceUrl)
+                    ? Texts.Get("modellibrary.0101")
+                    : Texts.Get("modellibrary.0111");
+            }
+            else
+            {
+                item.RefreshLocalizedTexts();
+            }
+
+            var name = catalog.FirstOrDefault(c =>
+                string.Equals(c.Tag, item.ModelTag, StringComparison.OrdinalIgnoreCase)).Name;
+            if (name is not null) item.DisplayName = name;
+        }
+    }
 
     private async Task LoadAsync()
     {
@@ -57,7 +83,7 @@ public sealed partial class ModelLibraryViewModel : ViewModelBase
                     Models.Add(ToItem(r));
 
                 // 候选目录中尚未有记录的
-                foreach (var (tag, name, kind, url) in Catalog)
+                foreach (var (tag, name, kind, url) in BuildCatalog())
                 {
                     if (byTag.ContainsKey(tag)) continue;
                     Models.Add(new ModelItemViewModel

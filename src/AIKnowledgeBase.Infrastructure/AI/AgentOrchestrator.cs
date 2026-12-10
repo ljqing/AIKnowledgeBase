@@ -178,10 +178,18 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
         [EnumeratorCancellation] CancellationToken ct)
     {
         var workingHistory = new List<ChatMessage>(request.History);
+        // 预加载上下文与工具命中分开保存。只有答案确实建立在知识库资料上时才作为来源，
+        // 否则（例如 time/weather 工具作答）弱相关的预加载片段会冒充引用。
         var collected = new Dictionary<Guid, SearchResult>();
-        if (request.PreloadedContext is { Count: > 0 })
-            foreach (var hit in request.PreloadedContext)
-                collected.TryAdd(hit.Chunk.Id, hit);
+        var preloaded = request.PreloadedContext ?? Array.Empty<SearchResult>();
+        var usedNonRetrievalTool = false;
+
+        // 调用了非检索工具说明答案来自工具输出，此时只标注工具命中；
+        // 未调用或仅调用检索工具时，预加载上下文与检索命中都可作为来源。
+        IReadOnlyList<SearchResult> FinalContext() => usedNonRetrievalTool
+            ? collected.Values.ToList()
+            : preloaded.Concat(collected.Values)
+                .GroupBy(r => r.Chunk.Id).Select(g => g.First()).ToList();
 
         var nextQuestion = request.Question;
         var maxRounds = Math.Max(1, Math.Min(request.MaxRounds, 4));
@@ -239,7 +247,7 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                 {
                     Answer = generationError,
                     Steps = Array.Empty<AgentStep>(),
-                    Context = collected.Values.ToList()
+                    Context = FinalContext()
                 });
                 yield break;
             }
@@ -257,6 +265,7 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
             {
                 yield return new AgentStatus(_tools.StatusText(action.ToolName, action.Input));
                 var toolResult = await _tools.ExecuteAsync(action, request, ct).ConfigureAwait(false);
+                if (!toolResult.IsRetrieval) usedNonRetrievalTool = true;
                 foreach (var hit in toolResult.Sources)
                     collected.TryAdd(hit.Chunk.Id, hit);
                 var observationText = toolResult.Observation;
@@ -283,14 +292,15 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
             {
                 Answer = finalAnswer,
                 Steps = Array.Empty<AgentStep>(),
-                Context = collected.Values.ToList()
+                Context = FinalContext()
             });
             yield break;
         }
 
-        var fallback = collected.Count > 0
+        var finalContext = FinalContext();
+        var fallback = finalContext.Count > 0
             ? Texts.Get("agentorchestrator.0177") +
-              string.Join("\n\n", collected.Values.Take(5).Select(r =>
+              string.Join("\n\n", finalContext.Take(5).Select(r =>
                   $"- {r.Chunk.DocumentName}：{Truncate(r.Chunk.Content, 160)}"))
             : Texts.Get("agentorchestrator.0178");
         foreach (var chunk in Split(fallback, 16))
@@ -299,7 +309,7 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
         {
             Answer = fallback,
             Steps = Array.Empty<AgentStep>(),
-            Context = collected.Values.ToList()
+            Context = finalContext
         });
     }
 
@@ -322,7 +332,14 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                 Id = id++, Kind = source.Kind, Round = round,
                 Text = "", IsStreaming = true
             };
-            events.Add(new AgentStepAdded(step));
+            // Added 必须携带初始快照：step 随后会被下面的 delta 累加修改，
+            // 若直接传同一个引用，等 UI 消费 Added 时 Step.Text 已是完整文本，
+            // 再叠加 delta 就会显示成两遍（例如 ip() 变成 ip()ip()）。
+            events.Add(new AgentStepAdded(new AgentStep
+            {
+                Id = step.Id, Kind = step.Kind, Round = step.Round,
+                Text = step.Text, IsStreaming = step.IsStreaming
+            }));
 
             const int chunk = 18;
             for (var i = 0; i < source.Text.Length; i += chunk)

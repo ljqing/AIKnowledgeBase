@@ -114,4 +114,26 @@
     <Setter Property="Foreground" Value="{DynamicResource BrandBrush}"/>
   </Style>
 
+  <!-- 顶栏语言切换按钮：紧凑小方块，显示目标语言代号，hover 走品牌色 -->
+  <Style Selector="Button.lang">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}"/>
+    <Setter Property="FontFamily" Value="{DynamicResource FontMono}"/>
+    <Setter Property="FontSize" Value="10"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="Button.lang:pointerover">
+    <Setter Property="Background" Value="{DynamicResource BrandSoftBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource BrandBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource BrandBrush}"/>
+  </Style>
+  <Style Selector="Button.lang:pressed">
+    <Setter Property="Background" Value="{DynamicResource BrandSoftBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource BrandBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource BrandBrush}"/>
+  </Style>
+
 </Styles>

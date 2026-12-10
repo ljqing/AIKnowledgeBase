@@ -2,15 +2,19 @@ namespace AIKnowledgeBase.Infrastructure.Memory;
 
 using System.Text.Json;
 using AIKnowledgeBase.Core.Models;
+using AIKnowledgeBase.Infrastructure.AI;
 using AIKnowledgeBase.Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
 
 /// <summary>
 /// 长期记忆的 SQLite 持久化：情景 / 语义 / 感知三种类型共用 Memories 表，
-/// 通过 Kind 过滤。向量以 BLOB 存储，复用 CosineSimilarity 计算。
+/// 通过 Kind 过滤。向量写入 Vector 列并以 BLOB 存取。
 /// </summary>
 public sealed class SqliteMemoryStore
 {
+    /// <summary>单条 SQL 里 IN 参数的安全上限（SQLite 默认 999 个变量）。</summary>
+    private const int MaxParametersPerBatch = 400;
+
     private readonly AppDbContext _db;
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
@@ -42,21 +46,40 @@ public sealed class SqliteMemoryStore
         cmd.Parameters.AddWithValue("$rawPath", (object?)item.RawDataPath ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$knowledgeType", (object?)item.KnowledgeType ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$metadata", JsonSerializer.Serialize(item.Metadata, JsonOpts));
-        cmd.Parameters.AddWithValue("$vector", item.Metadata.TryGetValue("vector", out var v)
-            ? Convert.FromBase64String(v) : DBNull.Value);
+        cmd.Parameters.AddWithValue("$vector", EncodeVector(item));
         cmd.Parameters.AddWithValue("$consolidatedTo", item.ConsolidatedTo.HasValue
             ? (int)item.ConsolidatedTo.Value : DBNull.Value);
         await cmd.ExecuteNonQueryAsync(ct);
         return item.Id;
     }
 
-    public async Task<IReadOnlyList<MemoryItem>> ListAsync(MemoryKind? kind = null, CancellationToken ct = default)
+    /// <summary>
+    /// 读取记忆。过滤条件下推到 SQL，避免每次检索都把整张表拉进内存。
+    /// </summary>
+    public async Task<IReadOnlyList<MemoryItem>> ListAsync(
+        MemoryKind? kind = null, double minImportance = 0, bool excludeConsolidated = false,
+        CancellationToken ct = default)
     {
+        var where = new List<string>();
         await using var cmd = _db.Connection.CreateCommand();
-        cmd.CommandText = kind.HasValue
-            ? "SELECT * FROM Memories WHERE Kind = $kind;"
-            : "SELECT * FROM Memories;";
-        if (kind.HasValue) cmd.Parameters.AddWithValue("$kind", (int)kind.Value);
+
+        if (kind.HasValue)
+        {
+            where.Add("Kind = $kind");
+            cmd.Parameters.AddWithValue("$kind", (int)kind.Value);
+        }
+        if (minImportance > 0)
+        {
+            where.Add("Importance >= $minImportance");
+            cmd.Parameters.AddWithValue("$minImportance", minImportance);
+        }
+        if (excludeConsolidated)
+            where.Add("ConsolidatedTo IS NULL");
+
+        cmd.CommandText = where.Count == 0
+            ? "SELECT * FROM Memories;"
+            : "SELECT * FROM Memories WHERE " + string.Join(" AND ", where) + ";";
+
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         var result = new List<MemoryItem>();
         while (await reader.ReadAsync(ct)) result.Add(ReadItem(reader));
@@ -70,6 +93,41 @@ public sealed class SqliteMemoryStore
         cmd.Parameters.AddWithValue("$id", id.ToString());
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         return await reader.ReadAsync(ct) ? ReadItem(reader) : null;
+    }
+
+    /// <summary>按内容查重（语义记忆用）：命中则返回已有 Id。</summary>
+    public async Task<Guid?> FindByContentAsync(MemoryKind kind, string content, CancellationToken ct = default)
+    {
+        await using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = "SELECT Id FROM Memories WHERE Kind = $kind AND Content = $content LIMIT 1;";
+        cmd.Parameters.AddWithValue("$kind", (int)kind);
+        cmd.Parameters.AddWithValue("$content", content);
+        var result = await cmd.ExecuteScalarAsync(ct);
+        return result is string id && Guid.TryParse(id, out var guid) ? guid : null;
+    }
+
+    /// <summary>批量刷新命中记忆的访问次数；一条 UPDATE 完成，避免逐条写库。</summary>
+    public async Task<int> TouchManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
+    {
+        var updated = 0;
+        var now = DateTimeOffset.Now.ToString("O");
+        foreach (var chunk in ids.Distinct().Chunk(MaxParametersPerBatch))
+        {
+            await using var cmd = _db.Connection.CreateCommand();
+            var names = new List<string>();
+            for (var i = 0; i < chunk.Length; i++)
+            {
+                var name = "$id" + i;
+                names.Add(name);
+                cmd.Parameters.AddWithValue(name, chunk[i].ToString());
+            }
+            cmd.CommandText =
+                $"UPDATE Memories SET AccessCount = AccessCount + 1, LastAccessedAt = $now " +
+                $"WHERE Id IN ({string.Join(", ", names)});";
+            cmd.Parameters.AddWithValue("$now", now);
+            updated += await cmd.ExecuteNonQueryAsync(ct);
+        }
+        return updated;
     }
 
     public async Task<bool> TouchAsync(Guid id, CancellationToken ct = default)
@@ -96,16 +154,48 @@ public sealed class SqliteMemoryStore
 
     public async Task<int> DeleteAsync(Func<MemoryItem, bool> predicate, CancellationToken ct = default)
     {
-        var items = await ListAsync(null, ct);
+        var items = await ListAsync(null, ct: ct);
         var ids = items.Where(predicate).Select(i => i.Id).ToList();
-        foreach (var id in ids)
+        var removed = 0;
+        foreach (var chunk in ids.Chunk(MaxParametersPerBatch))
         {
             await using var cmd = _db.Connection.CreateCommand();
-            cmd.CommandText = "DELETE FROM Memories WHERE Id = $id;";
-            cmd.Parameters.AddWithValue("$id", id.ToString());
-            await cmd.ExecuteNonQueryAsync(ct);
+            var names = new List<string>();
+            for (var i = 0; i < chunk.Length; i++)
+            {
+                var name = "$id" + i;
+                names.Add(name);
+                cmd.Parameters.AddWithValue(name, chunk[i].ToString());
+            }
+            cmd.CommandText = $"DELETE FROM Memories WHERE Id IN ({string.Join(", ", names)});";
+            removed += await cmd.ExecuteNonQueryAsync(ct);
         }
-        return ids.Count;
+        return removed;
+    }
+
+    /// <summary>各类型记忆条数（SQL 侧聚合，不用把整表拉出来数）。</summary>
+    public async Task<IReadOnlyDictionary<MemoryKind, int>> CountByKindAsync(CancellationToken ct = default)
+    {
+        await using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = "SELECT Kind, COUNT(*) FROM Memories GROUP BY Kind;";
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        var result = new Dictionary<MemoryKind, int>();
+        while (await reader.ReadAsync(ct))
+            result[(MemoryKind)reader.GetInt32(0)] = reader.GetInt32(1);
+        return result;
+    }
+
+    /// <summary>向量序列化：优先用 MemoryItem.Vector，兼容早期写在 Metadata["vector"] 的 Base64。</summary>
+    private static object EncodeVector(MemoryItem item)
+    {
+        if (item.Vector is { Length: > 0 } vector)
+            return SqliteVectorStore.Serialize(vector);
+        if (item.Metadata.TryGetValue("vector", out var legacy) && !string.IsNullOrEmpty(legacy))
+        {
+            try { return Convert.FromBase64String(legacy); }
+            catch (FormatException) { /* 脏数据按无向量处理 */ }
+        }
+        return DBNull.Value;
     }
 
     private static MemoryItem ReadItem(SqliteDataReader reader)
@@ -135,6 +225,9 @@ public sealed class SqliteMemoryStore
                 ? null : reader.GetString(reader.GetOrdinal("KnowledgeType")),
             ConsolidatedTo = reader.IsDBNull(reader.GetOrdinal("ConsolidatedTo"))
                 ? null : (MemoryKind)reader.GetInt32(reader.GetOrdinal("ConsolidatedTo")),
+            // 之前只写不读：向量列存进去了却没人取，导致"向量召回"实际永远为 0
+            Vector = reader.IsDBNull(reader.GetOrdinal("Vector"))
+                ? null : SqliteVectorStore.Deserialize((byte[])reader.GetValue(reader.GetOrdinal("Vector"))),
             Metadata = metadata
         };
     }

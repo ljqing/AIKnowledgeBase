@@ -1,5 +1,6 @@
 namespace AIKnowledgeBase.App.Services;
 
+using AIKnowledgeBase.Core.Abstractions;
 using Microsoft.Extensions.Configuration;
 
 /// <summary>从 appsettings.json 读取的强类型配置。</summary>
@@ -36,6 +37,18 @@ public sealed class AppConfig
     public bool RetrievalMqeEnabled { get; set; }
     /// <summary>启用 HyDE 假设文档嵌入。</summary>
     public bool RetrievalHydeEnabled { get; set; }
+    /// <summary>常规检索零命中时启用多级召回降级。</summary>
+    public bool RetrievalFallbackEnabled { get; init; } = true;
+    /// <summary>降级阶梯放宽后的最低分数。</summary>
+    public double RetrievalRelaxedMinScore { get; init; } = 0.15;
+    /// <summary>降级阶梯是否借用查询扩展器（有 LLM 调用成本，默认关闭）。</summary>
+    public bool RetrievalAutoExpansion { get; init; }
+
+    // ---- 引擎健康检查 ----
+    /// <summary>单次连通性探测超时（毫秒）。</summary>
+    public int EngineCheckTimeoutMs { get; init; } = 4000;
+    /// <summary>当前引擎不可用时是否自动切换到另一侧可用引擎。</summary>
+    public bool EngineAutoSwitch { get; init; } = true;
 
     // ---- Agent 工具 ----
     /// <summary>是否向 Agent 开放 time 工具。</summary>
@@ -56,6 +69,18 @@ public sealed class AppConfig
     public int VectorDimensions { get; init; }
     /// <summary>sqlite-vec 扩展路径；为空则按当前 RID 自动定位。</summary>
     public string VectorExtensionPath { get; init; } = "";
+
+    // ---- 日志系统 ----
+    /// <summary>最低记录级别，设置页可运行时调整。</summary>
+    public AppLogLevel LogMinimumLevel { get; init; } = AppLogLevel.Info;
+    /// <summary>日志目录；为空则取应用数据目录下的 logs。</summary>
+    public string LogDirectory { get; init; } = "";
+    /// <summary>日志保留天数。</summary>
+    public int LogRetentionDays { get; init; } = 14;
+    /// <summary>单文件大小上限（MB）。</summary>
+    public int LogMaxFileMb { get; init; } = 5;
+    /// <summary>是否同时输出到调试器。</summary>
+    public bool LogDebugOutput { get; init; } = true;
 
     public static AppConfig Load(string basePath)
     {
@@ -96,6 +121,11 @@ public sealed class AppConfig
             WorkingMemoryTtlMinutes = int.TryParse(config["memory:workingTtlMinutes"], out var wt) ? wt : 60,
             RetrievalMqeEnabled = string.Equals(config["retrieval:enableMqe"], "true", StringComparison.OrdinalIgnoreCase),
             RetrievalHydeEnabled = string.Equals(config["retrieval:enableHyde"], "true", StringComparison.OrdinalIgnoreCase),
+            RetrievalFallbackEnabled = !string.Equals(config["retrieval:enableFallback"], "false", StringComparison.OrdinalIgnoreCase),
+            RetrievalRelaxedMinScore = double.TryParse(config["retrieval:relaxedMinScore"], out var rms) && rms > 0 ? rms : 0.15,
+            RetrievalAutoExpansion = string.Equals(config["retrieval:autoExpansion"], "true", StringComparison.OrdinalIgnoreCase),
+            EngineCheckTimeoutMs = int.TryParse(config["inference:healthCheckTimeoutMs"], out var ht) && ht > 0 ? ht : 4000,
+            EngineAutoSwitch = !string.Equals(config["inference:autoSwitch"], "false", StringComparison.OrdinalIgnoreCase),
             ToolTimeEnabled = !string.Equals(config["tools:time"], "false", StringComparison.OrdinalIgnoreCase),
             ToolWebSearchEnabled = !string.Equals(config["tools:webSearch"], "false", StringComparison.OrdinalIgnoreCase),
             ToolBrowserChannel = config["tools:browserChannel"] ?? "chrome",
@@ -103,7 +133,13 @@ public sealed class AppConfig
             ToolIpLookupEnabled = !string.Equals(config["tools:ipLookup"], "false", StringComparison.OrdinalIgnoreCase),
             ToolWeatherEnabled = !string.Equals(config["tools:weather"], "false", StringComparison.OrdinalIgnoreCase),
             VectorDimensions = int.TryParse(config["vectorStore:dimensions"], out var vd) ? vd : 0,
-            VectorExtensionPath = config["vectorStore:extensionPath"] ?? ""
+            VectorExtensionPath = config["vectorStore:extensionPath"] ?? "",
+            LogMinimumLevel = Enum.TryParse<AppLogLevel>(config["logging:minimumLevel"], true, out var lv)
+                ? lv : AppLogLevel.Info,
+            LogDirectory = config["logging:directory"] ?? "",
+            LogRetentionDays = int.TryParse(config["logging:retentionDays"], out var rd) && rd > 0 ? rd : 14,
+            LogMaxFileMb = int.TryParse(config["logging:maxFileMb"], out var mb) && mb > 0 ? mb : 5,
+            LogDebugOutput = !string.Equals(config["logging:debugOutput"], "false", StringComparison.OrdinalIgnoreCase)
         };
     }
 

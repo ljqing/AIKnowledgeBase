@@ -30,6 +30,14 @@ public sealed partial class KnowledgeBaseViewModel : ViewModelBase
 
     public async Task RefreshAsync() => await LoadAsync();
 
+    /// <summary>知识库数量提示：语言切换后就地重算，不回查数据库。</summary>
+    private void UpdateCountMessage()
+        => Message = KnowledgeBases.Count == 0
+            ? Texts.Get("knowledgebase.0068")
+            : Texts.Format("knowledgebase.0069", KnowledgeBases.Count);
+
+    protected override void OnLanguageChanged() => UpdateCountMessage();
+
     private async Task LoadAsync()
     {
         try
@@ -47,7 +55,7 @@ public sealed partial class KnowledgeBaseViewModel : ViewModelBase
                 KnowledgeBases.Clear();
                 foreach (var item in items)
                     KnowledgeBases.Add(item);
-                Message = kbs.Count == 0 ? Texts.Get("knowledgebase.0068") : Texts.Format("knowledgebase.0069", kbs.Count);
+                UpdateCountMessage();
             });
         }
         catch (Exception ex)
@@ -105,6 +113,8 @@ public sealed partial class KnowledgeBaseViewModel : ViewModelBase
         try
         {
             await _store.DeleteKnowledgeBaseAsync(item.Id, CancellationToken.None);
+            // 通知对话页刷新知识库范围下拉，避免残留已删除的库
+            WeakReferenceMessenger.Default.Send(new KnowledgeBaseDeletedMessage(item.Id));
             Message = Texts.Format("knowledgebase.0075", item.Name);
             await LoadAsync();
         }
@@ -128,3 +138,6 @@ public sealed partial class KnowledgeBaseViewModel : ViewModelBase
 
 /// <summary>从知识库页请求打开文档页并定位到指定知识库。</summary>
 public sealed record OpenDocumentsMessage(Guid KnowledgeBaseId);
+
+/// <summary>知识库已删除，对话页据此刷新知识库范围下拉。</summary>
+public sealed record KnowledgeBaseDeletedMessage(Guid KnowledgeBaseId);

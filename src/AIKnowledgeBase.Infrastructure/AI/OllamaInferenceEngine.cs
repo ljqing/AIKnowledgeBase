@@ -15,13 +15,15 @@ public sealed class OllamaInferenceEngine : IInferenceEngine
 {
     private readonly OllamaClient _client;
     private readonly string _modelTag;
+    private readonly IAppLogger _log;
 
     public EngineKind Kind => EngineKind.Local;
 
-    public OllamaInferenceEngine(OllamaClient client, string modelTag)
+    public OllamaInferenceEngine(OllamaClient client, string modelTag, IAppLogger? logger = null)
     {
         _client = client;
         _modelTag = modelTag;
+        _log = logger ?? NullAppLogger.Instance;
     }
 
     public async IAsyncEnumerable<string> GenerateAsync(
@@ -31,6 +33,7 @@ public sealed class OllamaInferenceEngine : IInferenceEngine
         if (string.IsNullOrWhiteSpace(_modelTag))
             throw new InvalidOperationException(Texts.Get("ollamainference.0208"));
 
+        _log.Debug("Inference", Texts.Format("log.inference.local", _modelTag));
         var system = BuildSystemPrompt(request);
         var messages = new List<ChatMessage>(request.History)
         {

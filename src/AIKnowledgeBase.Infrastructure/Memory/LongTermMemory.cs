@@ -5,79 +5,85 @@ using AIKnowledgeBase.Infrastructure.AI;
 
 /// <summary>
 /// 长期记忆（情景 / 语义 / 感知）的统一检索器。
-/// 三类共用 SQLite 存储，评分公式按教程为各类型定制：
-/// - 情景：(向量×0.8 + 近因×0.2) × 重要性权重
-/// - 语义：max(向量, 关键词) × 重要性权重
-/// - 感知：与语义相同，额外按 modality 过滤（OCR 文本已写入 Content）
+/// 三类共用 SQLite 存储，评分按类型定制：
+/// - 相关性 = max(词法相关, 向量相关)，词法用双字词命中率 + TF-IDF，向量按余弦门槛归一
+/// - 情景：相关性 × 0.8 + 近因 × 0.2；语义 / 感知只取相关性
+/// - 再乘重要性权重，并做相关性门槛（<see cref="MemoryQuery.MinScore"/>）
 /// 向量不可用时自动降级为词法评分，不阻断检索。
 /// </summary>
 public sealed class LongTermMemory
 {
     private readonly SqliteMemoryStore _store;
+    private readonly MemoryConfig _config;
 
-    public LongTermMemory(SqliteMemoryStore store) => _store = store;
+    public LongTermMemory(SqliteMemoryStore store, MemoryConfig? config = null)
+    {
+        _store = store;
+        _config = config ?? new MemoryConfig();
+    }
 
     /// <summary>检索某类长期记忆。queryVector 为空则走纯词法。</summary>
     public async Task<IReadOnlyList<MemoryHit>> RetrieveAsync(
         MemoryKind kind, MemoryQuery query, float[]? queryVector = null,
         DateTimeOffset? now = null, CancellationToken ct = default)
     {
-        var items = await _store.ListAsync(kind, ct);
+        // 过滤条件下推到 SQL：只取够重要、未被整合的候选
+        var items = await _store.ListAsync(kind, query.MinImportance,
+            excludeConsolidated: true, ct: ct).ConfigureAwait(false);
         if (items.Count == 0) return Array.Empty<MemoryHit>();
 
         var queryTokens = LexicalScorer.Tokenize(query.Query);
         var docs = items.Select(i => (IReadOnlyList<string>)LexicalScorer.Tokenize(i.Content)).ToList();
         var idf = LexicalScorer.BuildIdf(docs);
 
-        // 向量与词法分数分别算，取较高者（兼容只有其中一种数据的记忆）
-        var vectorBlobByIndex = items.Select(i => i.Metadata.TryGetValue("vector", out var v)
-            ? TryDecode(v) : Array.Empty<float>()).ToList();
-
         var hits = new List<MemoryHit>();
         for (var i = 0; i < items.Count; i++)
         {
             var item = items[i];
-            if (item.Importance < query.MinImportance) continue;
-            if (item.ConsolidatedTo.HasValue) continue; // 已提升为更高层的记忆不再重复出现在源层
-            if (query.SessionId.HasValue && item.SessionId.HasValue && item.SessionId != query.SessionId) continue;
             if (query.Modality is not null &&
                 !string.Equals(item.Modality, query.Modality, StringComparison.OrdinalIgnoreCase)) continue;
             if (query.KnowledgeType is not null &&
                 !string.Equals(item.KnowledgeType, query.KnowledgeType, StringComparison.OrdinalIgnoreCase)) continue;
 
-            var keyword = queryTokens.Count > 0
-                ? LexicalScorer.KeywordCoverage(queryTokens, docs[i]) : 0;
-            var tfidf = queryTokens.Count > 0
-                ? LexicalScorer.TfidfCosine(queryTokens, docs[i], idf) : 0;
-            var lexical = Math.Max(keyword, tfidf);
+            var lexical = queryTokens.Count > 0
+                ? LexicalScorer.Relevance(queryTokens, docs[i], idf) : 0;
+            var semantic = VectorRelevance(item.Vector, queryVector, query.MinVectorSimilarity);
 
-            var vector = queryVector is { Length: > 0 } && vectorBlobByIndex[i].Length > 0
-                ? (float)SqliteVectorStore.CosineSimilarity(queryVector, vectorBlobByIndex[i])
-                : 0;
+            // 无任何相关性信号：既没有词法重叠、向量也低于门槛 → 不召回。
+            // 旧实现靠"近因加成"保证 relevance > 0，导致任何新记忆都会被塞进提示词。
+            if (lexical <= 0 && semantic <= 0) continue;
 
-            double relevance;
+            var relevance = Math.Max(lexical, semantic);
             if (kind == MemoryKind.Episodic)
-            {
-                var recency = LexicalScorer.Recency(item.CreatedAt, now: now);
-                relevance = (Math.Max(lexical, vector) * 0.8 + recency * 0.2);
-            }
-            else
-            {
-                relevance = Math.Max(lexical, vector);
-            }
-            if (relevance <= 0) continue;
+                relevance = relevance * 0.8 +
+                    LexicalScorer.Recency(item.CreatedAt, _config.EpisodicHalfLifeDays, now) * 0.2;
+
+            // 同会话记忆在排序上微微优先，但不做硬隔离
+            if (query.SessionId.HasValue && item.SessionId == query.SessionId)
+                relevance = Math.Min(1.0, relevance * _config.SameSessionBoost);
+
+            if (relevance < query.MinScore) continue;
 
             var score = relevance * LexicalScorer.ImportanceWeight(item.Importance);
-            hits.Add(new MemoryHit { Item = item.Touch(), Score = score });
+            hits.Add(new MemoryHit { Item = item.Touch(now ?? DateTimeOffset.Now), Score = score });
         }
 
-        foreach (var hit in hits) await _store.TouchAsync(hit.Item.Id, ct);
-        return hits.OrderByDescending(h => h.Score).Take(query.Limit).ToList();
+        var top = hits.OrderByDescending(h => h.Score).Take(query.Limit).ToList();
+        if (top.Count > 0)
+        {
+            // 只刷新真正返回给调用方的记忆；旧实现把全部候选都 +1，
+            // 访问次数被检索本身污染，重要度信号失真且每轮产生 N 次写库
+            await _store.TouchManyAsync(top.Select(h => h.Item.Id).ToList(), ct).ConfigureAwait(false);
+        }
+        return top;
     }
 
-    private static float[] TryDecode(string base64)
+    /// <summary>向量相关性：维度不一致或低于门槛都按 0 处理。</summary>
+    private static double VectorRelevance(float[]? itemVector, float[]? queryVector, double gate)
     {
-        try { return SqliteVectorStore.Deserialize(Convert.FromBase64String(base64)); }
-        catch (FormatException) { return Array.Empty<float>(); }
+        if (itemVector is not { Length: > 0 } || queryVector is not { Length: > 0 }) return 0;
+        if (itemVector.Length != queryVector.Length) return 0;
+        var cosine = SqliteVectorStore.CosineSimilarity(queryVector, itemVector);
+        return LexicalScorer.NormalizeCosine(cosine, gate);
     }
 }

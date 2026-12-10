@@ -94,6 +94,29 @@ public class RetrievalThresholdTests
     }
 
     [Fact]
+    public void Citable_FiltersOutRelaxedFallbackHits()
+    {
+        // 降级召回（0.15）的弱命中可作模型参考，但不够格展示为"来源"。
+        var docId = Guid.NewGuid();
+        var kbId = Guid.NewGuid();
+        var weak = new SearchResult
+        {
+            Score = RetrievalService.DefaultRelaxedMinScore,
+            Chunk = new TextChunk { Id = Guid.NewGuid(), DocumentId = docId, KnowledgeBaseId = kbId, Content = "弱相关片段" }
+        };
+        var strong = new SearchResult
+        {
+            Score = RetrievalService.CitationMinScore,
+            Chunk = new TextChunk { Id = Guid.NewGuid(), DocumentId = docId, KnowledgeBaseId = kbId, Content = "强相关片段" }
+        };
+
+        var citable = RetrievalService.Citable(new[] { weak, strong });
+
+        Assert.Single(citable);
+        Assert.Equal("强相关片段", citable[0].Chunk.Content);
+    }
+
+    [Fact]
     public async Task MinScoreZero_RestoresAlwaysTopKBehavior()
     {
         using var db = new AppDbContext(":memory:");
