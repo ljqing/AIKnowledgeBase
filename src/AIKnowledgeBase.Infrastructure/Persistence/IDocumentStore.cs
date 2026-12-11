@@ -24,5 +24,17 @@ public interface IDocumentStore
     Task ReplaceChunksAsync(Guid documentId, Guid knowledgeBaseId,
         IReadOnlyList<TextChunk> chunks, CancellationToken ct);
     Task<IReadOnlyList<TextChunk>> ListChunksAsync(Guid knowledgeBaseId, CancellationToken ct);
+    /// <summary>列出还没有向量的分块（历史数据或曾向量化失败），用于回填。</summary>
+    Task<IReadOnlyList<TextChunk>> ListChunksMissingVectorAsync(int limit, CancellationToken ct);
+    /// <summary>
+    /// 列出"需要重建向量"的分块：没有向量，或向量维度与当前嵌入模型不一致（换过模型）。
+    /// 维度不一致的向量参与相似度计算只会得到无意义分数，必须按新维度重算。
+    /// </summary>
+    Task<IReadOnlyList<TextChunk>> ListChunksNeedingVectorAsync(
+        int expectedDimensions, int limit, CancellationToken ct);
+    /// <summary>统计"有向量但维度不是当前模型维度"的分块数（仅用于日志说明重建规模）。</summary>
+    Task<int> CountChunksWithStaleVectorAsync(int expectedDimensions, CancellationToken ct);
+    /// <summary>回填完成后清掉"向量化已跳过"的历史提示（对应文档现在已有向量）。返回清理条数。</summary>
+    Task<int> ClearVectorWarningsAsync(CancellationToken ct);
     Task DeleteChunksAsync(Guid documentId, CancellationToken ct);
 }

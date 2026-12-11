@@ -51,11 +51,14 @@ public sealed class SqliteVectorStore : IVectorStore
         if (query.Length == 0 || topK <= 0) return Array.Empty<SearchResult>();
 
         await using var cmd = _db.Connection.CreateCommand();
+        // 只比较维度相同的向量：换嵌入模型后历史向量长度不同，混在一起算余弦会得出无意义的分数
+        var dimFilter = " AND length(Vector) = $bytes";
         cmd.CommandText = knowledgeBaseId.HasValue
-            ? "SELECT * FROM Chunks WHERE KnowledgeBaseId = $kb AND Vector IS NOT NULL;"
-            : "SELECT * FROM Chunks WHERE Vector IS NOT NULL;";
+            ? "SELECT * FROM Chunks WHERE KnowledgeBaseId = $kb AND Vector IS NOT NULL" + dimFilter + ";"
+            : "SELECT * FROM Chunks WHERE Vector IS NOT NULL" + dimFilter + ";";
         if (knowledgeBaseId.HasValue)
             cmd.Parameters.AddWithValue("$kb", knowledgeBaseId.Value.ToString());
+        cmd.Parameters.AddWithValue("$bytes", query.Length * sizeof(float));
 
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         var scored = new List<SearchResult>();

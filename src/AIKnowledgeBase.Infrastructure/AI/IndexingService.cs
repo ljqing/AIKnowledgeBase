@@ -13,6 +13,9 @@ using AIKnowledgeBase.Core;
 /// </summary>
 public sealed class IndexingService
 {
+    /// <summary>单次向量化请求的分块条数上限。</summary>
+    private const int EmbedBatchSize = 16;
+
     private readonly IDocumentParser _parser;
     private readonly ITextChunker _chunker;
     private readonly IEmbeddingProvider? _embedding;
@@ -109,8 +112,29 @@ public sealed class IndexingService
             {
                 try
                 {
-                    var vectors = await _embedding.EmbedAsync(bound.Select(c => c.Content), ct);
-                    if (vectors.Length == bound.Count)
+                    // 分批向量化：一篇 150 分块的文档一次性送进模型容易把服务端（Ollama）打挂，
+                    // 分批后单次请求体积可控，也能在长文档上尽快产出进度。
+                    var vectors = new List<float[]>(bound.Count);
+                    for (var start = 0; start < bound.Count; start += EmbedBatchSize)
+                    {
+                        var slice = bound
+                            .Skip(start)
+                            .Take(Math.Min(EmbedBatchSize, bound.Count - start))
+                            .Select(c => c.Content)
+                            .ToList();
+
+                        var part = await _embedding.EmbedAsync(slice, ct);
+                        if (part.Length != slice.Count)
+                            throw new InvalidOperationException(
+                                Texts.Format("indexing.0204", slice.Count, part.Length));
+
+                        vectors.AddRange(part);
+                        progress?.Report((DocumentStatus.Embedding,
+                            Texts.Format("indexing.0205", Math.Min(start + EmbedBatchSize, bound.Count),
+                                bound.Count)));
+                    }
+
+                    if (vectors.Count == bound.Count)
                         await _vectors.UpsertAsync(bound, vectors, ct);
                 }
                 catch (Exception ex)

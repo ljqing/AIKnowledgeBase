@@ -1,14 +1,18 @@
 namespace AIKnowledgeBase.App.Services;
 
 using AIKnowledgeBase.App.ViewModels;
+using AIKnowledgeBase.Core;
 using AIKnowledgeBase.Core.Abstractions;
 using AIKnowledgeBase.Core.Models;
 using AIKnowledgeBase.Infrastructure.AI;
+using AIKnowledgeBase.Infrastructure.AI.Onnx;
+using AIKnowledgeBase.Infrastructure.Mcp;
 using AIKnowledgeBase.Infrastructure.Memory;
 using AIKnowledgeBase.Infrastructure.OCR;
 using AIKnowledgeBase.Infrastructure.Parsing;
 using AIKnowledgeBase.Infrastructure.Persistence;
 using AIKnowledgeBase.Infrastructure.Security;
+using AIKnowledgeBase.Infrastructure.Skills;
 using AIKnowledgeBase.Infrastructure.Tools;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -66,9 +70,14 @@ public static class ServiceRegistration
         // 本地向量数据库：sqlite-vec vec0 索引，扩展缺失时自动降级纯托管扫描
         services.AddSingleton<IVectorStore>(sp => new SqliteVecVectorStore(
             sp.GetRequiredService<AppDbContext>(), config.VectorDimensions));
-        // Embedding 默认走本地 Ollama（数据不出本地）；模型未安装时索引服务自动降级关键词检索
-        services.AddSingleton<IEmbeddingProvider>(sp => new OllamaEmbeddingProvider(
-            sp.GetRequiredService<OllamaClient>(), config.LocalEmbeddingModel));
+        // Embedding：默认 Auto —— 按 fallbackOrder 依次探测（本地 Ollama → 内置 ONNX → 在线接口），
+        // 第一个真正出向量的作为来源；运行期失效自动切下一级。
+        // 显式写 Onnx / Local / Online 时只保留该来源，不做降级（便于排障时锁定单一来源）。
+        services.AddSingleton<IEmbeddingProvider>(sp =>
+        {
+            var chain = BuildEmbeddingChain(config, sp, log);
+            return chain.Count == 1 ? chain[0].Factory() : new FallbackEmbeddingProvider(chain, log);
+        });
         // 查询扩展器（MQE/HyDE）：注入在线推理引擎，失败时自动降级原查询
         services.AddSingleton<QueryExpander>(sp => new QueryExpander(
             sp.GetService<IInferenceEngine>()));
@@ -89,6 +98,13 @@ public static class ServiceRegistration
             sp.GetRequiredService<IVectorStore>(),
             sp.GetRequiredService<IEmbeddingProvider>(),
             new ChunkOptions { MaxTokens = config.ChunkTokens, OverlapTokens = config.OverlapTokens },
+            log));
+        // 历史数据向量回填（曾经向量化失败的分块 / 记忆），启动后后台跑一次
+        services.AddSingleton(sp => new VectorBackfillService(
+            sp.GetRequiredService<IDocumentStore>(),
+            sp.GetRequiredService<IVectorStore>(),
+            sp.GetRequiredService<IEmbeddingProvider>(),
+            sp.GetRequiredService<SqliteMemoryStore>(),
             log));
 
         // 推理引擎：本地 Ollama + 在线 API，对话页按选择调用
@@ -143,11 +159,20 @@ public static class ServiceRegistration
         services.AddSingleton<IAgentOrchestrator>(sp => new AgentOrchestrator(
             sp.GetRequiredService<IToolManager>()));
 
+        // 技能（提示词方法论）与 MCP 服务器（外部工具）：都落在同一个 SQLite
+        services.AddSingleton<ISkillCatalog, SqliteSkillCatalog>();
+        services.AddSingleton<IMcpServerStore, SqliteMcpServerStore>();
+        // MCP 运行时：连接成功后把服务器工具注册进同一个 IToolManager，与内置工具并列
+        services.AddSingleton(sp => new McpRuntime(
+            sp.GetRequiredService<IToolManager>(), log));
+
         // ViewModel
         services.AddSingleton<KnowledgeBaseViewModel>();
         services.AddSingleton<DocumentLibraryViewModel>();
         services.AddSingleton<ModelLibraryViewModel>();
         services.AddSingleton<SettingsViewModel>();
+        services.AddSingleton<SkillLibraryViewModel>();
+        services.AddSingleton<McpServerViewModel>();
         services.AddSingleton<ChatViewModel>();
         services.AddSingleton<MainWindowViewModel>();
 
@@ -156,4 +181,60 @@ public static class ServiceRegistration
 
     private static string NormalizeBaseUrl(string url)
         => url.EndsWith('/') ? url : url + "/";
+
+    /// <summary>
+    /// 按配置生成嵌入候选链。Auto 读 fallbackOrder（逗号分隔），其余取值只留一个来源。
+    /// 探测超时的含义不同：本地 ONNX 首次要下载 23MB 模型，给足 10 分钟；
+    /// Ollama 只是本机连接，8 秒连不上就是真的没有；在线接口留 20 秒。
+    /// </summary>
+    private static List<EmbeddingCandidate> BuildEmbeddingChain(
+        AppConfig config, IServiceProvider sp, IAppLogger log)
+    {
+        var source = (config.EmbeddingSource ?? "").Trim().ToLowerInvariant();
+        var keys = source is "" or "auto" or "fallback"
+            ? config.EmbeddingFallbackOrder
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(k => k.ToLowerInvariant())
+            : new[] { source };
+
+        var chain = new List<EmbeddingCandidate>();
+        foreach (var key in keys.Distinct())
+        {
+            switch (key)
+            {
+                case "local":
+                    chain.Add(new EmbeddingCandidate(
+                        Texts.Format("embedding.label.local", config.LocalEmbeddingModel),
+                        EmbeddingKind.Local,
+                        () => new OllamaEmbeddingProvider(
+                            sp.GetRequiredService<OllamaClient>(), config.LocalEmbeddingModel),
+                        TimeSpan.FromSeconds(8)));
+                    break;
+                case "online":
+                    chain.Add(new EmbeddingCandidate(
+                        Texts.Get("embedding.label.online"),
+                        EmbeddingKind.Online,
+                        () => new OnlineEmbeddingProvider(sp.GetRequiredService<OnlineApiService>()),
+                        TimeSpan.FromSeconds(20)));
+                    break;
+                case "onnx":
+                    chain.Add(new EmbeddingCandidate(
+                        Texts.Get("embedding.label.onnx"),
+                        EmbeddingKind.Onnx,
+                        () => new OnnxEmbeddingProvider(config.EmbeddingOnnxDirectory, log),
+                        TimeSpan.FromMinutes(10)));
+                    break;
+            }
+        }
+
+        // 配置写错了也别让记忆和检索整条废掉：兜底到内置模型
+        if (chain.Count == 0)
+            chain.Add(new EmbeddingCandidate(
+                Texts.Get("embedding.label.onnx"),
+                EmbeddingKind.Onnx,
+                () => new OnnxEmbeddingProvider(config.EmbeddingOnnxDirectory, log),
+                TimeSpan.FromMinutes(10)));
+
+        return chain;
+    }
 }

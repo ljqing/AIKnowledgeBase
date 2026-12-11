@@ -174,4 +174,100 @@ public class MemorySystemTests
     }
 
     #endregion
+
+    #region 语义事实抽取与记忆管理
+
+    /// <summary>陈述后面跟着追问时，陈述部分仍要被抽出来（旧实现在整句含"什么"时整条丢弃）。</summary>
+    [Fact]
+    public void MemoryExtractor_KeepsFactBeforeQuestionInSameSentence()
+    {
+        var facts = MemoryExtractor.Extract("我是一名程序员，现在失业，能做些什么");
+
+        Assert.Contains(facts, f => f.Content.Contains("程序员") && f.KnowledgeType == MemoryExtractor.Factual);
+    }
+
+    [Fact]
+    public void MemoryExtractor_StillSkipsPureQuestions()
+    {
+        Assert.Empty(MemoryExtractor.Extract("你知道我喜欢什么吗"));
+        Assert.Empty(MemoryExtractor.Extract("我叫什么名字？"));
+    }
+
+    [Fact]
+    public void MemoryExtractor_ExtractsNameAndResidence()
+    {
+        var facts = MemoryExtractor.Extract("我叫李雷，我住在长沙。");
+
+        Assert.Contains(facts, f => f.Content.Contains("李雷"));
+        Assert.Contains(facts, f => f.Content.Contains("长沙"));
+    }
+
+    [Fact]
+    public async Task ListAsync_ReturnsNewestFirst_AndDeleteRemovesOne()
+    {
+        using var db = new AppDbContext(":memory:");
+        var manager = new MemoryManager(new SqliteMemoryStore(db));
+        await manager.AddAsync(Item(MemoryKind.Semantic, "旧事实", 0.9, created: DateTimeOffset.Now.AddHours(-2)));
+        await manager.AddAsync(Item(MemoryKind.Semantic, "新事实", 0.9));
+
+        var listed = await manager.ListAsync(MemoryKind.Semantic);
+        Assert.Equal(2, listed.Count);
+        Assert.Equal("新事实", listed[0].Content);
+
+        Assert.True(await manager.DeleteAsync(listed[0].Id));
+        var after = await manager.ListAsync(MemoryKind.Semantic);
+        Assert.Single(after);
+        Assert.Equal("旧事实", after[0].Content);
+    }
+
+    [Fact]
+    public async Task ClearAllAsync_RemovesLongTermAndWorkingMemory()
+    {
+        using var db = new AppDbContext(":memory:");
+        var manager = new MemoryManager(new SqliteMemoryStore(db));
+        await manager.AddAsync(Item(MemoryKind.Working, "工作记忆"));
+        await manager.AddAsync(Item(MemoryKind.Episodic, "情景记忆"));
+        await manager.AddAsync(Item(MemoryKind.Semantic, "语义记忆"));
+
+        var removed = await manager.ClearAllAsync();
+
+        Assert.Equal(2, removed); // 长期记忆 2 条；工作记忆在内存里，单独清掉
+        var counts = await manager.GetCountsAsync();
+        Assert.Equal(0, counts[MemoryKind.Working]);
+        Assert.Equal(0, counts[MemoryKind.Episodic]);
+        Assert.Equal(0, counts[MemoryKind.Semantic]);
+    }
+
+    /// <summary>回填只认"用户问："那一行，不会把助手的长回答当成用户事实。</summary>
+    [Fact]
+    public async Task ExtractSemanticFromEpisodic_BackfillsFactsFromQuestionLine()
+    {
+        using var db = new AppDbContext(":memory:");
+        var manager = new MemoryManager(new SqliteMemoryStore(db));
+        await manager.AddAsync(Item(MemoryKind.Episodic,
+            "用户问：我是一名程序员，现在失业，能做些什么\n回答摘要：建议先稳住现金流。我叫张三之类的助手内容不算事实。", 0.5));
+
+        var added = await manager.ExtractSemanticFromEpisodicAsync();
+        Assert.True(added >= 1);
+
+        var facts = await manager.ListAsync(MemoryKind.Semantic);
+        Assert.Contains(facts, f => f.Content.Contains("程序员"));
+        Assert.DoesNotContain(facts, f => f.Content.Contains("张三"));
+    }
+
+    [Fact]
+    public async Task ExtractSemanticFromEpisodic_IsIdempotent()
+    {
+        using var db = new AppDbContext(":memory:");
+        var manager = new MemoryManager(new SqliteMemoryStore(db));
+        await manager.AddAsync(Item(MemoryKind.Episodic, "用户问：我住在长沙\n回答摘要：好。", 0.5));
+
+        var first = await manager.ExtractSemanticFromEpisodicAsync();
+        var second = await manager.ExtractSemanticFromEpisodicAsync();
+
+        Assert.True(first >= 1);
+        Assert.Equal(0, second); // 同内容语义记忆已存在，不重复写
+    }
+
+    #endregion
 }

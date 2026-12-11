@@ -144,6 +144,25 @@ public sealed class AppDbContext : IDisposable
             );
             CREATE INDEX IF NOT EXISTS IX_Memories_Kind ON Memories(Kind);
             CREATE INDEX IF NOT EXISTS IX_Memories_Session ON Memories(SessionId);
+
+            CREATE TABLE IF NOT EXISTS Skills (
+                Id TEXT PRIMARY KEY,
+                Name TEXT NOT NULL,
+                Description TEXT NOT NULL DEFAULT '',
+                Instruction TEXT NOT NULL DEFAULT '',
+                Enabled INTEGER NOT NULL DEFAULT 0,
+                BuiltIn INTEGER NOT NULL DEFAULT 0,
+                UpdatedAt TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS McpServers (
+                Id TEXT PRIMARY KEY,
+                Name TEXT NOT NULL,
+                Command TEXT NOT NULL,
+                Arguments TEXT NOT NULL DEFAULT '',
+                Enabled INTEGER NOT NULL DEFAULT 1,
+                UpdatedAt TEXT NOT NULL
+            );
             """;
 
         using var cmd = _connection.CreateCommand();

@@ -173,6 +173,57 @@ public sealed class SqliteMemoryStore
         return removed;
     }
 
+    /// <summary>按 Id 删除单条记忆（设置页手工清理用）。</summary>
+    public async Task<bool> DeleteByIdAsync(Guid id, CancellationToken ct = default)
+    {
+        await using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = "DELETE FROM Memories WHERE Id = $id;";
+        cmd.Parameters.AddWithValue("$id", id.ToString());
+        return await cmd.ExecuteNonQueryAsync(ct) > 0;
+    }
+
+    /// <summary>列出还没有向量的记忆（向量化曾失败或历史遗留），用于回填向量。</summary>
+    public async Task<IReadOnlyList<(Guid Id, string Content)>> ListMissingVectorAsync(
+        int limit, CancellationToken ct = default)
+    {
+        await using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText =
+            "SELECT Id, Content FROM Memories WHERE Vector IS NULL AND length(Content) > 0 LIMIT $limit;";
+        cmd.Parameters.AddWithValue("$limit", Math.Max(1, limit));
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        var result = new List<(Guid, string)>();
+        while (await reader.ReadAsync(ct))
+            result.Add((Guid.Parse(reader.GetString(0)), reader.GetString(1)));
+        return result;
+    }
+
+    /// <summary>写入单条记忆的向量（回填用）。</summary>
+    public async Task<bool> UpdateVectorAsync(Guid id, float[] vector, CancellationToken ct = default)
+    {
+        if (vector.Length == 0) return false;
+        await using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = "UPDATE Memories SET Vector = $vec WHERE Id = $id;";
+        cmd.Parameters.AddWithValue("$id", id.ToString());
+        cmd.Parameters.AddWithValue("$vec", SqliteVectorStore.Serialize(vector));
+        return await cmd.ExecuteNonQueryAsync(ct) > 0;
+    }
+
+    /// <summary>按类型整表清空，返回删除条数。</summary>
+    public async Task<int> DeleteByKindsAsync(IReadOnlyCollection<MemoryKind> kinds, CancellationToken ct = default)
+    {
+        if (kinds.Count == 0) return 0;
+        await using var cmd = _db.Connection.CreateCommand();
+        var names = new List<string>();
+        foreach (var kind in kinds)
+        {
+            var name = "$k" + names.Count;
+            names.Add(name);
+            cmd.Parameters.AddWithValue(name, (int)kind);
+        }
+        cmd.CommandText = $"DELETE FROM Memories WHERE Kind IN ({string.Join(", ", names)});";
+        return await cmd.ExecuteNonQueryAsync(ct);
+    }
+
     /// <summary>各类型记忆条数（SQL 侧聚合，不用把整表拉出来数）。</summary>
     public async Task<IReadOnlyDictionary<MemoryKind, int>> CountByKindAsync(CancellationToken ct = default)
     {

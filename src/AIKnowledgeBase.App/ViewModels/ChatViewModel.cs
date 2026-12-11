@@ -27,6 +27,7 @@ public sealed partial class ChatViewModel : ViewModelBase
     private readonly IAgentOrchestrator _agent;
     private readonly IMemoryManager _memory;
     private readonly MemoryTool _memoryTool;
+    private readonly ISkillCatalog _skills;
     private readonly AppConfig _config;
     private readonly string _localModel;
     private readonly IAppLogger _log;
@@ -146,7 +147,7 @@ public sealed partial class ChatViewModel : ViewModelBase
     public ChatViewModel(OllamaInferenceEngine localEngine, OnlineInferenceEngine onlineEngine,
         OnlineApiService onlineApi, IChatStore store, IRetrievalService retrieval,
         IDocumentStore documentStore, IAgentOrchestrator agent, IMemoryManager memory,
-        MemoryTool memoryTool, AppConfig config, IEngineHealthService health,
+        MemoryTool memoryTool, ISkillCatalog skills, AppConfig config, IEngineHealthService health,
         IAppLogger? logger = null)
     {
         _log = logger ?? NullAppLogger.Instance;
@@ -160,16 +161,22 @@ public sealed partial class ChatViewModel : ViewModelBase
         _agent = agent;
         _memory = memory;
         _memoryTool = memoryTool;
+        _skills = skills;
         _config = config;
         _localModel = config.LocalChatModel;
         IsLocal = !string.Equals(config.DefaultEngine, "Online", StringComparison.OrdinalIgnoreCase);
-        // 知识库被删除后刷新范围下拉，避免残留已删除的库（Reload 会保留仍存在的选中项）
+        // 知识库新建/删除后刷新范围下拉，避免列表停留在启动时的快照
+        WeakReferenceMessenger.Default.Register<KnowledgeBaseCreatedMessage>(this, (_, _) =>
+            _ = LoadKnowledgeBaseChoicesAsync());
         WeakReferenceMessenger.Default.Register<KnowledgeBaseDeletedMessage>(this, (_, m) =>
             _ = LoadKnowledgeBaseChoicesAsync(m.KnowledgeBaseId));
         _ = InitializeAsync();
         _ = RefreshEngineAsync();
         _ = LoadKnowledgeBaseChoicesAsync();
     }
+
+    /// <summary>切回对话页时重新拉一次知识库列表（可能有别的入口改过库）。</summary>
+    public Task RefreshKnowledgeBaseChoicesAsync() => LoadKnowledgeBaseChoicesAsync();
 
     /// <summary>重新加载知识库范围下拉。deletedId 为本次删除的库，若正被选中则回退到「全部知识库」。</summary>
     private async Task LoadKnowledgeBaseChoicesAsync(Guid? deletedId = null)
@@ -179,11 +186,19 @@ public sealed partial class ChatViewModel : ViewModelBase
             var kbs = await _documentStore.ListKnowledgeBasesAsync(CancellationToken.None);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
+                var allLabel = Texts.Get("chat.0007");
+                // 列表没变就不重建：重建会重设 SelectedKnowledgeBase，把「已检索到 N 段」的摘要重置成「待检索」
+                if (deletedId is null && ChoicesMatch(kbs, allLabel))
+                {
+                    OnPropertyChanged(nameof(ConfigSummary));
+                    return;
+                }
+
                 // 记住刷新前的选中项；删除的库已不在列表里时回退到「全部知识库」，
-                // 其余情况保留用户当前选择，避免删库时把别的库选择也重置掉。
+                // 其余情况保留用户当前选择，避免刷新时把用户选的范围重置掉。
                 var previousId = SelectedKnowledgeBase?.Id;
                 KnowledgeBaseChoices.Clear();
-                KnowledgeBaseChoices.Add(new KnowledgeBaseChoiceViewModel(null, Texts.Get("chat.0007")));
+                KnowledgeBaseChoices.Add(new KnowledgeBaseChoiceViewModel(null, allLabel));
                 foreach (var kb in kbs)
                     KnowledgeBaseChoices.Add(new KnowledgeBaseChoiceViewModel(kb.Id, kb.Name));
                 SelectedKnowledgeBase =
@@ -197,6 +212,13 @@ public sealed partial class ChatViewModel : ViewModelBase
                 RetrievalSummary = Texts.Format("chat.0008", ex.Message));
         }
     }
+
+    /// <summary>下拉项是否已与数据库中的知识库一致（首项是「全部知识库」文案）。</summary>
+    private bool ChoicesMatch(IReadOnlyList<KnowledgeBase> kbs, string allLabel)
+        => KnowledgeBaseChoices.Count == kbs.Count + 1
+           && KnowledgeBaseChoices[0] is { Id: null } first && first.Name == allLabel
+           && KnowledgeBaseChoices.Skip(1).Select(c => (c.Id, c.Name))
+               .SequenceEqual(kbs.Select(k => ((Guid?)k.Id, k.Name)));
 
     partial void OnUseKnowledgeBaseChanged(bool value) => UpdateRetrievalSummary(Array.Empty<SearchResult>());
 
@@ -507,12 +529,10 @@ public sealed partial class ChatViewModel : ViewModelBase
 
         if (KnowledgeBaseChoices.Count > 0)
         {
-            // 只有第 0 项「全部知识库」是界面文案，其余是用户起的库名
-            var selectedIndex = SelectedKnowledgeBase is null
-                ? 0
-                : KnowledgeBaseChoices.IndexOf(SelectedKnowledgeBase);
-            KnowledgeBaseChoices[0] = new KnowledgeBaseChoiceViewModel(null, Texts.Get("chat.0007"));
-            SelectedKnowledgeBase = KnowledgeBaseChoices[Math.Max(selectedIndex, 0)];
+            // 只有第 0 项「全部知识库」是界面文案，其余是用户起的库名（不参与翻译）。
+            // 就地改标题：保持顺序与选中项，已检索过的摘要也不会被重置。
+            KnowledgeBaseChoices[0].Name = Texts.Get("chat.0007");
+            OnPropertyChanged(nameof(ConfigSummary));
         }
 
         if (_healthReport is not null && !IsEngineChecking)
@@ -703,14 +723,16 @@ public sealed partial class ChatViewModel : ViewModelBase
 
         // 记忆检索：把相关的长期记忆作为 system prompt 片段注入本轮问答
         var memoryPrompt = await BuildMemoryPromptAsync(question, conversationId, token);
+        // 技能：启用中的技能会作为 system prompt 前置说明，改变回答结构
+        var skillPrompt = await BuildSkillPromptAsync(token);
 
         try
         {
             if (mode == AgentMode.Direct)
-                (text, context) = await RunDirectAsync(question, history, engine, token, answer, memoryPrompt, conversationId);
+                (text, context) = await RunDirectAsync(question, history, engine, token, answer, memoryPrompt, conversationId, skillPrompt);
             else
                 (text, context, stepDtos) = await RunAgentAsync(
-                    question, history, engine, mode, token, answer, memoryPrompt, conversationId);
+                    question, history, engine, mode, token, answer, memoryPrompt, conversationId, skillPrompt);
         }
         catch (OperationCanceledException)
         {
@@ -805,6 +827,19 @@ public sealed partial class ChatViewModel : ViewModelBase
         }
     }
 
+    /// <summary>读取启用技能拼成的 system prompt 片段；读取失败不阻断问答。</summary>
+    private async Task<string> BuildSkillPromptAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await _skills.BuildPromptAsync(ct);
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
     /// <summary>
     /// 回答后沉淀记忆：每轮写入工作 + 情景记忆，并从用户表述中抽取事实/偏好写入语义记忆。
     /// 旧实现只把"命中知识库"的问答写入长期记忆，纯对话类信息（自我介绍、偏好）永远存不下来。
@@ -867,7 +902,7 @@ public sealed partial class ChatViewModel : ViewModelBase
     private async Task<(System.Text.StringBuilder Text, IReadOnlyList<SearchResult> Context)> RunDirectAsync(
         string question, IReadOnlyList<ChatMessage> history, Core.Abstractions.IInferenceEngine engine,
         CancellationToken token, ChatBubbleViewModel answer, string memoryPrompt = "",
-        Guid? sessionId = null)
+        Guid? sessionId = null, string skillPrompt = "")
     {
         IReadOnlyList<SearchResult> context = Array.Empty<SearchResult>();
         if (UseKnowledgeBase)
@@ -929,6 +964,7 @@ public sealed partial class ChatViewModel : ViewModelBase
             UseIpLookup = _config.ToolIpLookupEnabled,
             UseWeather = _config.ToolWeatherEnabled,
             MemoryPrompt = memoryPrompt,
+            SkillPrompt = skillPrompt,
             PreloadedContext = context,
             EnableMqe = _config.RetrievalMqeEnabled,
             EnableHyde = _config.RetrievalHydeEnabled,
@@ -970,6 +1006,8 @@ public sealed partial class ChatViewModel : ViewModelBase
             answer.Content = text.Length > 0 ? text.ToString() : Texts.Get("chat.0039");
             answer.Sources = FormatSources(BuildCitations(context));
             answer.IsPending = false;
+            // 出答案后思考过程自动收起，答案占据视线
+            if (answer.Steps.Count > 0) answer.IsTraceExpanded = false;
             UpdateRetrievalSummary(context);
             if (Hint.StartsWith(Texts.Get("chat.0040"), StringComparison.Ordinal)) Hint = "";
         });
@@ -981,7 +1019,7 @@ public sealed partial class ChatViewModel : ViewModelBase
         IReadOnlyList<AgentStepDto> Steps)> RunAgentAsync(
         string question, IReadOnlyList<ChatMessage> history, Core.Abstractions.IInferenceEngine engine,
         AgentMode mode, CancellationToken token, ChatBubbleViewModel answer, string memoryPrompt = "",
-        Guid? sessionId = null)
+        Guid? sessionId = null, string skillPrompt = "")
     {
         var request = new AgentRequest
         {
@@ -997,6 +1035,7 @@ public sealed partial class ChatViewModel : ViewModelBase
             UseIpLookup = _config.ToolIpLookupEnabled,
             UseWeather = _config.ToolWeatherEnabled,
             MemoryPrompt = memoryPrompt,
+            SkillPrompt = skillPrompt,
             EnableMqe = _config.RetrievalMqeEnabled,
             EnableHyde = _config.RetrievalHydeEnabled,
             TopK = 5
@@ -1061,6 +1100,8 @@ public sealed partial class ChatViewModel : ViewModelBase
             answer.Content = text.ToString();
             answer.IsPending = false;
             answer.Sources = FormatSources(BuildCitations(context));
+            // 出答案后思考过程自动收起，答案占据视线
+            if (answer.Steps.Count > 0) answer.IsTraceExpanded = false;
             if (text.Length == 0)
                 answer.Content = Texts.Get("chat.0041");
         });
@@ -1148,6 +1189,8 @@ public sealed partial class ChatViewModel : ViewModelBase
             }
             catch (JsonException) { /* 旧数据或损坏 JSON：降级为普通回答 */ }
         }
+        // 历史消息已完成，思考过程默认收起，先看到答案
+        if (bubble.Steps.Count > 0) bubble.IsTraceExpanded = false;
         return bubble;
     }
 
@@ -1249,6 +1292,8 @@ public sealed partial class ChatBubbleViewModel : ViewModelBase
     [ObservableProperty] private bool isError;
     [ObservableProperty] private string sources = "";
     [ObservableProperty] private AgentMode agentMode = AgentMode.Direct;
+    /// <summary>思考过程（轨迹卡片）是否展开：运行中保持展开，出答案后自动收起。</summary>
+    [ObservableProperty] private bool isTraceExpanded = true;
     /// <summary>Agent 轨迹步骤；Direct 模式为空。</summary>
     public ObservableCollection<AgentStepViewModel> Steps { get; } = new();
 }
@@ -1271,5 +1316,22 @@ public sealed record AgentModeChoice(AgentMode Mode, string Label)
     public override string ToString() => Label;
 }
 
-/// <summary>对话页知识库范围选项；Id 为空表示检索全部知识库。</summary>
-public sealed record KnowledgeBaseChoiceViewModel(Guid? Id, string Name);
+/// <summary>
+/// 对话页知识库范围选项；Id 为空表示检索全部知识库。
+/// 「全部知识库」这一条的标题是界面文案、随语言变化，所以在原对象上改标题，
+/// 不重建集合——重建会让下拉项顺序跳动、把已选范围重置掉。
+/// </summary>
+public sealed partial class KnowledgeBaseChoiceViewModel : ObservableObject
+{
+    public Guid? Id { get; }
+
+    [ObservableProperty] private string name;
+
+    public KnowledgeBaseChoiceViewModel(Guid? id, string name)
+    {
+        Id = id;
+        this.name = name;
+    }
+
+    public override string ToString() => Name;
+}

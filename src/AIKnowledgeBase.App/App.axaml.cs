@@ -5,7 +5,9 @@ using AIKnowledgeBase.App.Services;
 using AIKnowledgeBase.App.ViewModels;
 using AIKnowledgeBase.Core;
 using AIKnowledgeBase.Core.Abstractions;
+using AIKnowledgeBase.Infrastructure.AI;
 using AIKnowledgeBase.Infrastructure.Logging;
+using AIKnowledgeBase.Infrastructure.Mcp;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace AIKnowledgeBase.App;
@@ -47,6 +49,16 @@ public partial class App : Application
         {
             desktop.Exit += (_, _) =>
             {
+                // MCP 服务器是子进程，退出时主动收掉，避免留下孤儿进程
+                try
+                {
+                    _services?.GetService<McpRuntime>()?
+                        .DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(3));
+                }
+                catch
+                {
+                    // 关闭期异常不影响退出流程
+                }
                 _logger.Info("App", Texts.Get("log.exit"));
                 _logger.Flush();
             };
@@ -64,6 +76,22 @@ public partial class App : Application
                 _logger.Flush();
                 throw;
             }
+
+            // 后台回填历史数据的向量（曾因嵌入服务不可用而缺失），不阻塞首屏
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(3));
+                    var backfill = _services?.GetService<VectorBackfillService>();
+                    if (backfill is not null)
+                        await backfill.RunAsync();
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warn("Embedding", Texts.Get("log.embedding.backfillFailed"), ex);
+                }
+            });
         }
 
         base.OnFrameworkInitializationCompleted();

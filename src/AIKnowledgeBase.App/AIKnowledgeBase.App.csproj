@@ -5,7 +5,7 @@
     <RootNamespace>AIKnowledgeBase.App</RootNamespace>
     <AssemblyName>AIKnowledgeBase</AssemblyName>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
-    <ApplicationIcon />
+    <ApplicationIcon>Assets\app-icon.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

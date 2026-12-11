@@ -180,6 +180,71 @@ public sealed class MemoryManager : IMemoryManager
         return result;
     }
 
+    /// <summary>按时间倒序列出长期记忆，供设置页逐条查看与删除。</summary>
+    public async Task<IReadOnlyList<MemoryItem>> ListAsync(MemoryKind? kind = null, int limit = 200,
+        CancellationToken ct = default)
+    {
+        var items = await _store.ListAsync(kind, ct: ct).ConfigureAwait(false);
+        return items.OrderByDescending(i => i.CreatedAt).Take(Math.Max(1, limit)).ToList();
+    }
+
+    public Task<bool> DeleteAsync(Guid id, CancellationToken ct = default)
+        => _store.DeleteByIdAsync(id, ct);
+
+    /// <summary>清空长期记忆（工作记忆本就在内存里，一并清掉）。</summary>
+    public async Task<int> ClearAllAsync(CancellationToken ct = default)
+    {
+        var removed = await _store.DeleteByKindsAsync(
+            new[] { MemoryKind.Episodic, MemoryKind.Semantic, MemoryKind.Perceptual }, ct).ConfigureAwait(false);
+        _working.Clear();
+        return removed;
+    }
+
+    /// <summary>
+    /// 把历史情景记忆里的自我介绍/偏好回填成语义条目。
+    /// 情景记忆的正文是"用户问：… / 回答摘要：…"，只取问题那一行喂给抽取器，
+    /// 避免把助手的长回答也当成用户事实。
+    /// </summary>
+    public async Task<int> ExtractSemanticFromEpisodicAsync(CancellationToken ct = default)
+    {
+        var episodic = await _store.ListAsync(MemoryKind.Episodic, ct: ct).ConfigureAwait(false);
+        var added = 0;
+        foreach (var item in episodic)
+        {
+            var question = ExtractQuestionLine(item.Content);
+            if (string.IsNullOrWhiteSpace(question)) continue;
+
+            foreach (var candidate in MemoryExtractor.Extract(question))
+            {
+                var existing = await _store.FindByContentAsync(MemoryKind.Semantic, candidate.Content, ct)
+                    .ConfigureAwait(false);
+                if (existing.HasValue) continue; // 已有同内容事实，跳过
+
+                await AddAsync(new MemoryItem
+                {
+                    Kind = MemoryKind.Semantic,
+                    Content = candidate.Content,
+                    Importance = candidate.Importance,
+                    KnowledgeType = candidate.KnowledgeType,
+                    SessionId = item.SessionId,
+                    Metadata = new Dictionary<string, string> { ["source"] = "episodic-backfill" }
+                }, ct).ConfigureAwait(false);
+                added++;
+            }
+        }
+        return added;
+    }
+
+    /// <summary>取情景记忆正文首行"用户问：…"里的问题部分；中英两种前缀都认。</summary>
+    private static string ExtractQuestionLine(string content)
+    {
+        var firstLine = content.Replace("\r", "").Split('\n').FirstOrDefault()?.Trim() ?? "";
+        foreach (var prefix in new[] { "用户问：", "用户问:", "User asked: ", "User asked：" })
+            if (firstLine.StartsWith(prefix, StringComparison.Ordinal))
+                return firstLine[prefix.Length..].Trim();
+        return "";
+    }
+
     /// <summary>生成向量；Embedding 不可用或返回异常时静默降级为 null（纯词法召回）。</summary>
     private async Task<float[]?> TryEmbedAsync(string text, CancellationToken ct)
     {

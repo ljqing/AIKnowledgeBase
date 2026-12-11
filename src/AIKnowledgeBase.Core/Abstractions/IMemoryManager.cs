@@ -23,4 +23,17 @@ public interface IMemoryManager
 
     /// <summary>获取各类记忆的数量统计。</summary>
     Task<IReadOnlyDictionary<MemoryKind, int>> GetCountsAsync(CancellationToken ct = default);
+
+    /// <summary>按时间倒序列出长期记忆（设置页展示与清理用）。</summary>
+    Task<IReadOnlyList<MemoryItem>> ListAsync(MemoryKind? kind = null, int limit = 200,
+        CancellationToken ct = default);
+
+    /// <summary>删除指定的一条长期记忆。</summary>
+    Task<bool> DeleteAsync(Guid id, CancellationToken ct = default);
+
+    /// <summary>清空全部长期记忆与工作记忆，返回删除的长期记忆条数。</summary>
+    Task<int> ClearAllAsync(CancellationToken ct = default);
+
+    /// <summary>从已有情景记忆里回填语义事实（把历史对话里的自我介绍/偏好抽成原子条目）。</summary>
+    Task<int> ExtractSemanticFromEpisodicAsync(CancellationToken ct = default);
 }

@@ -10,6 +10,12 @@ public sealed class AppConfig
     public string OllamaBaseUrl { get; init; } = "http://localhost:11434";
     public string LocalChatModel { get; init; } = "qwen2.5:7b-instruct-q4_K_M";
     public string LocalEmbeddingModel { get; init; } = "bge-m3:latest";
+    /// <summary>Embedding 来源：Auto（多级降级，默认）/ Onnx / Local / Online。</summary>
+    public string EmbeddingSource { get; init; } = "Auto";
+    /// <summary>Auto 模式下的尝试顺序，逗号分隔；默认优先本地 Ollama，其次内置模型，最后在线接口。</summary>
+    public string EmbeddingFallbackOrder { get; init; } = "Local,Onnx,Online";
+    /// <summary>内置 ONNX 模型目录；为空则取 models/bge-small-zh。</summary>
+    public string EmbeddingOnnxDirectory { get; init; } = "";
     public string DefaultEngine { get; init; } = "Local";
     public string DatabasePath { get; init; } = "";
     public string ModelsDirectory { get; init; } = "";
@@ -105,7 +111,12 @@ public sealed class AppConfig
             Theme = config["theme"] ?? "Light",
             OllamaBaseUrl = config["inference:ollamaBaseUrl"] ?? "http://localhost:11434",
             LocalChatModel = config["inference:localModel"] ?? "qwen2.5:7b-instruct-q4_K_M",
-            LocalEmbeddingModel = config["inference:localEmbeddingModel"] ?? "bge-m3:latest",
+            LocalEmbeddingModel = config["embedding:model"] ?? config["inference:localEmbeddingModel"] ?? "bge-m3:latest",
+            EmbeddingSource = config["embedding:source"] ?? "Auto",
+            EmbeddingFallbackOrder = config["embedding:fallbackOrder"] ?? "Local,Onnx,Online",
+            EmbeddingOnnxDirectory = string.IsNullOrWhiteSpace(config["embedding:onnxDirectory"])
+                ? Path.Combine(modelsDir, "bge-small-zh")
+                : Path.GetFullPath(config["embedding:onnxDirectory"]!, AppContext.BaseDirectory),
             DefaultEngine = config["inference:defaultEngine"] ?? "Local",
             DatabasePath = Path.Combine(dataDir, "knowledge.db"),
             ModelsDirectory = modelsDir,

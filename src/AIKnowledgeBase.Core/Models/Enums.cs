@@ -9,7 +9,9 @@ public enum EngineKind
 public enum EmbeddingKind
 {
     Local,
-    Online
+    Online,
+    /// <summary>内置 ONNX 模型（不依赖外部服务）。</summary>
+    Onnx
 }
 
 public enum DocumentStatus

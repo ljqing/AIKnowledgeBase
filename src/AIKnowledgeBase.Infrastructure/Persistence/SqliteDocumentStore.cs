@@ -190,6 +190,82 @@ public sealed class SqliteDocumentStore : IDocumentStore
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
+    /// <summary>
+    /// 取出还没有向量的分块。向量列一直是"写了才读"的旁路数据，
+    /// 历史数据（向量化失败期间索引的文档）需要回填一次才能参与向量召回。
+    /// </summary>
+    public async Task<IReadOnlyList<TextChunk>> ListChunksMissingVectorAsync(int limit, CancellationToken ct)
+    {
+        await using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = "SELECT * FROM Chunks WHERE Vector IS NULL LIMIT $limit;";
+        cmd.Parameters.AddWithValue("$limit", Math.Max(1, limit));
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        var result = new List<TextChunk>();
+        while (await reader.ReadAsync(ct))
+        {
+            var chunk = MapChunk(reader);
+            if (!string.IsNullOrWhiteSpace(chunk.Content))
+                result.Add(chunk);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// 取出需要重建向量的分块：向量为空，或长度与当前模型维度不符
+    /// （换过嵌入模型时，旧维度的向量在检索里是废数据）。
+    /// </summary>
+    public async Task<IReadOnlyList<TextChunk>> ListChunksNeedingVectorAsync(
+        int expectedDimensions, int limit, CancellationToken ct)
+    {
+        if (expectedDimensions <= 0)
+            return await ListChunksMissingVectorAsync(limit, ct);
+
+        await using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = "SELECT * FROM Chunks WHERE Vector IS NULL OR length(Vector) <> $bytes LIMIT $limit;";
+        cmd.Parameters.AddWithValue("$bytes", expectedDimensions * sizeof(float));
+        cmd.Parameters.AddWithValue("$limit", Math.Max(1, limit));
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        var result = new List<TextChunk>();
+        while (await reader.ReadAsync(ct))
+        {
+            var chunk = MapChunk(reader);
+            if (!string.IsNullOrWhiteSpace(chunk.Content))
+                result.Add(chunk);
+        }
+        return result;
+    }
+
+    /// <summary>统计维度过期的向量条数：Vector 非空但长度不等于当前维度。</summary>
+    public async Task<int> CountChunksWithStaleVectorAsync(int expectedDimensions, CancellationToken ct)
+    {
+        if (expectedDimensions <= 0) return 0;
+
+        await using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM Chunks WHERE Vector IS NOT NULL AND length(Vector) <> $bytes;";
+        cmd.Parameters.AddWithValue("$bytes", expectedDimensions * sizeof(float));
+        var value = await cmd.ExecuteScalarAsync(ct);
+        return value is long count ? (int)count : 0;
+    }
+
+    /// <summary>
+    /// 回填向量后清掉「向量化已跳过」这类历史提示：
+    /// 文档的分块如果全部有向量了，那条警告就是过期信息，留着只会误导。
+    /// </summary>
+    public async Task<int> ClearVectorWarningsAsync(CancellationToken ct)
+    {
+        await using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = """
+            UPDATE Documents
+            SET ErrorMessage = NULL
+            WHERE ErrorMessage IS NOT NULL
+              AND NOT EXISTS (
+                    SELECT 1 FROM Chunks c
+                    WHERE c.DocumentId = Documents.Id AND c.Vector IS NULL
+              );
+            """;
+        return await cmd.ExecuteNonQueryAsync(ct);
+    }
+
     #endregion
 
     private async Task ExecAsync(SqliteTransaction tx, string sql, Guid id, CancellationToken ct)

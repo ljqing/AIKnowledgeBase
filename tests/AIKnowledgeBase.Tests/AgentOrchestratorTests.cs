@@ -245,6 +245,97 @@ public class AgentOrchestratorTests
     }
 
     [Fact]
+    public async Task Orchestrator_Direct_MultipleTools_AccumulatesObservations()
+    {
+        // 一次运行里连调两个工具：第 3 轮必须同时看到两次工具结果，不能只留最新一次。
+        var engine = new ScriptedEngine(
+            "Action: time()",
+            "Action: weather(北京)",
+            "现在时间已知，北京晴 26°C。");
+        var tools = MakeTools(new RecordingRetrieval(), weather: new FakeWeatherTool());
+        var orchestrator = new AgentOrchestrator(tools);
+
+        await foreach (var _ in orchestrator.RunAsync(new AgentRequest
+        {
+            Question = "现在几点？北京天气怎么样？",
+            History = Array.Empty<ChatMessage>(),
+            Mode = AgentMode.Direct,
+            UseTime = true,
+            UseWeather = true
+        }, engine, CancellationToken.None))
+        {
+        }
+
+        Assert.Equal(3, engine.CallCount);
+        var round2 = engine.Requests[1].Question;
+        var round3 = engine.Requests[2].Question;
+
+        Assert.StartsWith("Observation:\n", round2);          // 单个观察保持原形状
+        Assert.Contains("Observation 1:", round3);
+        Assert.Contains("Observation 2:", round3);
+        Assert.Contains("26°C", round3);                      // 第二次工具结果
+        // 第一次工具结果（去掉第二轮的收尾提示后）仍然在第三轮里
+        var firstObservation = round2["Observation:\n".Length..];
+        firstObservation = firstObservation[..firstObservation.IndexOf('\n')];
+        Assert.Contains(firstObservation, round3);
+    }
+
+    [Fact]
+    public async Task Orchestrator_Direct_FirstTurn_KeepsUserQuestionAfterToolCall()
+    {
+        // 首轮调用工具后，第二轮请求必须同时带上"用户问题"和"工具结果"，
+        // 否则模型只会看到 Observation，回答"没看到问题"。
+        var engine = new ScriptedEngine(
+            "Action: time()",
+            "距离过年还有 51 天。");
+        var orchestrator = new AgentOrchestrator(MakeTools(new RecordingRetrieval()));
+
+        await foreach (var _ in orchestrator.RunAsync(new AgentRequest
+        {
+            Question = "现在离过年还有多长时间",
+            History = Array.Empty<ChatMessage>(),
+            Mode = AgentMode.Direct,
+            UseTime = true
+        }, engine, CancellationToken.None))
+        {
+        }
+
+        Assert.Equal(2, engine.CallCount);
+        var second = engine.Requests[1];
+        // 第二轮 Question 是 Observation，用户问题必须在 History 里
+        Assert.Contains("Observation", second.Question);
+        var userTurn = Assert.Single(second.History, m => m.Role == MessageRole.User);
+        Assert.Equal("现在离过年还有多长时间", userTurn.Content);
+        // 且历史里保留第一轮的 assistant 工具调用，保持对话交替
+        Assert.Contains(second.History, m => m.Role == MessageRole.Assistant && m.Content.Contains("time"));
+    }
+
+    [Fact]
+    public async Task Orchestrator_ReAct_FirstTurn_KeepsUserQuestionAfterToolCall()
+    {
+        var engine = new ScriptedEngine(
+            "Thought: 需要查时间\nAction: time()",
+            "Answer: 距离过年还有 51 天。");
+        var orchestrator = new AgentOrchestrator(MakeTools(new RecordingRetrieval()));
+
+        await foreach (var _ in orchestrator.RunAsync(new AgentRequest
+        {
+            Question = "现在离过年还有多长时间",
+            History = Array.Empty<ChatMessage>(),
+            Mode = AgentMode.ReAct,
+            UseTime = true
+        }, engine, CancellationToken.None))
+        {
+        }
+
+        Assert.Equal(2, engine.CallCount);
+        var second = engine.Requests[1];
+        Assert.Contains("Observation", second.Question);
+        var userTurn = Assert.Single(second.History, m => m.Role == MessageRole.User);
+        Assert.Equal("现在离过年还有多长时间", userTurn.Content);
+    }
+
+    [Fact]
     public async Task Orchestrator_Direct_UsesPreloadedContextAndSearchTool()
     {
         var engine = new ScriptedEngine(
@@ -464,6 +555,7 @@ public class AgentOrchestratorTests
         private readonly Queue<string> _scripts;
         public int CallCount { get; private set; }
         public List<IReadOnlyList<SearchResult>> Contexts { get; } = new();
+        public List<ChatRequest> Requests { get; } = new();
         public EngineKind Kind => EngineKind.Online;
 
         public ScriptedEngine(params string[] scripts) => _scripts = new Queue<string>(scripts);
@@ -474,6 +566,12 @@ public class AgentOrchestratorTests
         {
             CallCount++;
             Contexts.Add(request.Context);
+            Requests.Add(new ChatRequest
+            {
+                Question = request.Question,
+                History = request.History.ToList(),
+                Context = request.Context
+            });
             var text = _scripts.Count > 0 ? _scripts.Dequeue() : "";
             ct.ThrowIfCancellationRequested();
             foreach (var chunk in Split(text, 7))

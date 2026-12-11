@@ -16,6 +16,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private readonly ChatViewModel _chat;
     private readonly DocumentLibraryViewModel _documents;
     private readonly KnowledgeBaseViewModel _knowledgeBases;
+    private readonly SkillLibraryViewModel _skills;
+    private readonly McpServerViewModel _mcp;
     private readonly AppConfig _config;
     private string _pageKey = "knowledge";
 
@@ -37,13 +39,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     public MainWindowViewModel(ModelLibraryViewModel modelLibrary, SettingsViewModel settings,
         ChatViewModel chat, DocumentLibraryViewModel documents, KnowledgeBaseViewModel knowledgeBases,
-        AppConfig config)
+        SkillLibraryViewModel skills, McpServerViewModel mcp, AppConfig config)
     {
         _modelLibrary = modelLibrary;
         _settings = settings;
         _chat = chat;
         _documents = documents;
         _knowledgeBases = knowledgeBases;
+        _skills = skills;
+        _mcp = mcp;
         _config = config;
         currentPage = _knowledgeBases;
         WeakReferenceMessenger.Default.Register<OpenDocumentsMessage>(this, (_, message) =>
@@ -69,7 +73,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         _pageKey = page switch
         {
-            "documents" or "chat" or "models" or "settings" => page,
+            "documents" or "chat" or "models" or "settings" or "skills" or "mcp" => page,
             _ => "knowledge"
         };
 
@@ -79,6 +83,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             "chat" => _chat,
             "models" => _modelLibrary,
             "settings" => _settings,
+            "skills" => _skills,
+            "mcp" => _mcp,
             _ => _knowledgeBases
         };
         OnPropertyChanged(nameof(PageTitle));
@@ -87,6 +93,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             _ = _documents.RefreshAsync();
         if (ReferenceEquals(CurrentPage, _knowledgeBases))
             _ = _knowledgeBases.RefreshAsync();
+        // 切回对话页时重拉知识库范围下拉，新建的库不必重启才出现
+        if (ReferenceEquals(CurrentPage, _chat))
+            _ = _chat.RefreshKnowledgeBaseChoicesAsync();
     }
 }
 

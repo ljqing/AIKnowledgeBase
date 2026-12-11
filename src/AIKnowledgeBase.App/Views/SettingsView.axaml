@@ -107,7 +107,10 @@
                     </StackPanel>
 
                     <!-- 结果 -->
+                    <TextBlock Text="{Binding ProviderStatusText}" FontSize="10" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextMutedBrush}"/>
                     <Border Padding="10,8" CornerRadius="{DynamicResource RadiusSmall}"
+                            IsVisible="{Binding TestResult, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                             Background="{DynamicResource BackgroundBaseBrush}">
                         <TextBlock Text="{Binding TestResult}" FontSize="11" TextWrapping="Wrap"
                                    Foreground="{DynamicResource TextSecondaryBrush}"/>
@@ -118,6 +121,33 @@
             <TextBlock Text="{svc:Text xaml.0065}"
                        FontSize="10" Margin="0,14,0,0" TextWrapping="Wrap"
                        Foreground="{DynamicResource TextMutedBrush}"/>
+
+            <!-- 嵌入与向量 -->
+            <Border Margin="0,18,0,0" Padding="20" CornerRadius="{DynamicResource RadiusMedium}"
+                    Background="{DynamicResource BackgroundSurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="{svc:Text xaml.0124}" FontSize="13" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    <TextBlock Text="{svc:Text xaml.0125}" FontSize="10" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextMutedBrush}"/>
+
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="0,4,0,0">
+                        <TextBlock Grid.Column="0" Text="{svc:Text xaml.0126}" FontSize="11"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBlock Grid.Column="1" Text="{Binding EmbeddingStatus}" FontSize="11"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource BrandBrush}"/>
+                        <Button Grid.Column="2" Content="{svc:Text xaml.0128}" FontSize="11" Padding="10,5"
+                                Command="{Binding RefreshEmbeddingCommand}"
+                                IsEnabled="{Binding !EmbeddingProbing}"/>
+                    </Grid>
+
+                    <TextBlock Text="{Binding EmbeddingChain}" FontSize="10" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextMutedBrush}"/>
+                </StackPanel>
+            </Border>
 
             <!-- 记忆与检索 -->
             <Border Margin="0,18,0,0" Padding="14" CornerRadius="{DynamicResource RadiusSmall}"
@@ -164,6 +194,63 @@
                                 Padding="10,5" FontSize="11"/>
                     </Grid>
                     <TextBlock Text="{svc:Text xaml.0078}"
+                               FontSize="10" TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}"/>
+
+                    <!-- 记忆条目：逐条可查看、可删 -->
+                    <Border Height="1" Background="{DynamicResource BorderBrush}"/>
+                    <TextBlock Text="{svc:Text xaml.0090}" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBox Grid.Column="0" Text="{Binding NewMemoryText}" FontSize="11"
+                                 PlaceholderText="{svc:Text xaml.0091}"/>
+                        <Button Grid.Column="1" Content="{svc:Text xaml.0092}" FontSize="11" Padding="10,5"
+                                Command="{Binding AddMemoryCommand}"/>
+                    </Grid>
+
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="{Binding MemoryListSummary}" FontSize="10"
+                                   VerticalAlignment="Center" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextMutedBrush}"/>
+                        <Button Grid.Column="1" Content="{svc:Text xaml.0093}" FontSize="11" Padding="10,5"
+                                Command="{Binding ExtractFactsCommand}"/>
+                        <Button Grid.Column="2" Content="{svc:Text xaml.0094}" FontSize="11" Padding="10,5"
+                                Command="{Binding ClearMemoriesCommand}"
+                                Foreground="{DynamicResource AccentBrush}"/>
+                    </Grid>
+
+                    <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding MemoryItems}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="vm:MemoryItemRowViewModel">
+                                    <Border Margin="0,0,0,6" Padding="9,7" CornerRadius="4"
+                                            Background="{DynamicResource BackgroundElevatedBrush}"
+                                            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                            <StackPanel Grid.Column="0" Spacing="3">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <TextBlock Text="{Binding KindLabel}" FontSize="9"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource BrandBrush}"/>
+                                                    <TextBlock Text="{Binding Meta}" FontSize="9"
+                                                               Foreground="{DynamicResource TextMutedBrush}"/>
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding Content}" FontSize="11"
+                                                           TextWrapping="Wrap" MaxLines="4"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            </StackPanel>
+                                            <Button Grid.Column="1" VerticalAlignment="Top"
+                                                    Content="{svc:Text xaml.0095}" FontSize="10" Padding="8,3"
+                                                    Command="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).DeleteMemoryCommand}"
+                                                    CommandParameter="{Binding}"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                    <TextBlock Text="{svc:Text xaml.0096}"
                                FontSize="10" TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}"/>
                 </StackPanel>
             </Border>

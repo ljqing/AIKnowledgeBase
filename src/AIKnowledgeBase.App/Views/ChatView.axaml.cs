@@ -232,7 +232,8 @@ public partial class ChatView : UserControl
                 }
                 if (args.PropertyName is nameof(ChatBubbleViewModel.Content) or
                     nameof(ChatBubbleViewModel.IsPending) or
-                    nameof(ChatBubbleViewModel.Sources))
+                    nameof(ChatBubbleViewModel.Sources) or
+                    nameof(ChatBubbleViewModel.IsTraceExpanded))
                     RefreshWithFollow();
             };
             bubble.PropertyChanged += handler;
@@ -354,17 +355,23 @@ public partial class ChatView : UserControl
     }
 
     /// <summary>
-    /// 构建 Agent 轨迹视图：每步一张小卡片（类型标签 + 内容），
-    /// Thought 默认折叠可展开，最终 Answer 用 Markdown 完整渲染。
+    /// 构建 Agent 轨迹视图：所有非回答步骤收在一个可折叠的「思考过程」里，
+    /// 运行中展开、出答案后自动收起；最终 Answer 用 Markdown 常显。
     /// </summary>
     private static Control BuildTraceView(ChatBubbleViewModel bubble, IBrush foreground)
     {
         var root = new StackPanel { Spacing = 8 };
+        var stepCards = new StackPanel { Spacing = 8 };
+        var stepCount = 0;
+        var streaming = false;
 
         foreach (var step in bubble.Steps)
         {
             if (step.Kind == AgentStepKind.Answer && !string.IsNullOrWhiteSpace(bubble.Content))
                 continue; // 答案统一在轨迹末尾用 Markdown 渲染，避免重复
+
+            if (step.IsStreaming) streaming = true;
+            stepCount++;
 
             var (label, labelColor, bgKey) = StepStyle(step.Kind);
             var header = new StackPanel
@@ -411,13 +418,19 @@ public partial class ChatView : UserControl
 
             if (step.Kind == AgentStepKind.Thought)
             {
-                // 思考过程默认折叠，点击标题展开/收起
+                // 思考正文单独可折叠，点击标题切换（不冒泡到外层思考过程壳）
                 body.IsVisible = step.IsExpanded;
                 header.Cursor = new Cursor(StandardCursorType.Hand);
+                header.Background = new SolidColorBrush(Colors.Transparent);
                 var toggle = new StackPanel { Spacing = 6 };
                 toggle.Children.Add(header);
                 toggle.Children.Add(body);
-                toggle.Tapped += (_, _) => step.IsExpanded = !step.IsExpanded;
+                // 只点标题切换，避免选中正文文字时误收起
+                header.Tapped += (_, e) =>
+                {
+                    step.IsExpanded = !step.IsExpanded;
+                    e.Handled = true;
+                };
                 card.Child = toggle;
             }
             else
@@ -427,8 +440,11 @@ public partial class ChatView : UserControl
                 panel.Children.Add(body);
                 card.Child = panel;
             }
-            root.Children.Add(card);
+            stepCards.Children.Add(card);
         }
+
+        if (stepCount > 0)
+            root.Children.Add(BuildTraceShell(bubble, stepCards, stepCount, streaming));
 
         if (!string.IsNullOrWhiteSpace(bubble.Content))
         {
@@ -440,6 +456,47 @@ public partial class ChatView : UserControl
             root.Children.Add(MarkdownRenderer.Render(bubble.Content, foreground, 13));
         }
         return root;
+    }
+
+    /// <summary>
+    /// 「思考过程」外壳：一行可点的标题（箭头 + 步骤数），下面是步骤卡片；
+    /// 折叠时只留标题行。
+    /// </summary>
+    private static Control BuildTraceShell(ChatBubbleViewModel bubble, StackPanel stepCards,
+        int stepCount, bool streaming)
+    {
+        var muted = (IBrush?)Application.Current?.FindResource("TextMutedBrush")
+                    ?? new SolidColorBrush(Colors.DimGray);
+
+        var chevron = new TextBlock
+        {
+            Text = bubble.IsTraceExpanded ? "▾" : "▸",
+            FontSize = 10, Foreground = muted,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var title = new TextBlock
+        {
+            Text = Texts.Format("chatviewaxaml.0151", stepCount) + (streaming ? " …" : ""),
+            FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = muted,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var header = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 5,
+            // 透明底让整行都可点（无背景的面板不参与命中测试）
+            Background = new SolidColorBrush(Colors.Transparent),
+            Cursor = new Cursor(StandardCursorType.Hand)
+        };
+        header.Children.Add(chevron);
+        header.Children.Add(title);
+
+        var shell = new StackPanel { Spacing = 6 };
+        shell.Children.Add(header);
+        stepCards.IsVisible = bubble.IsTraceExpanded;
+        shell.Children.Add(stepCards);
+
+        header.Tapped += (_, _) => bubble.IsTraceExpanded = !bubble.IsTraceExpanded;
+        return shell;
     }
 
     private static (string Label, string ColorKey, string BgKey) StepStyle(AgentStepKind kind) => kind switch

@@ -31,6 +31,9 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
 
         var workingHistory = new List<ChatMessage>(request.History);
         var collected = new Dictionary<Guid, SearchResult>();
+        // 一次运行内可能连续调用多个工具；观察结果必须累积回灌，
+        // 否则第 3 轮只能看到最新一次 Observation，前一次的工具结果会丢。
+        var observations = new List<string>();
         var nextQuestion = request.Question;
         var lastActionWasEmpty = false;
         var stepId = 1;
@@ -50,6 +53,9 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                 _tools.BuildPrompt(request, direct: false), _tools.AnyEnabled(request));
             if (!string.IsNullOrWhiteSpace(request.MemoryPrompt))
                 system = request.MemoryPrompt + "\n\n" + system;
+            // 技能放在最前面：先定"怎么答"，再谈工具与资料
+            if (!string.IsNullOrWhiteSpace(request.SkillPrompt))
+                system = request.SkillPrompt + "\n\n" + system;
             if (round > 1 && lastActionWasEmpty)
                 system += Texts.Get("agentorchestrator.0156");
             if (round == request.MaxRounds)
@@ -93,7 +99,15 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
             foreach (var ev in stepEvents)
                 yield return ev;
 
-            // 记录本轮原文，供下一轮作为 assistant 消息回灌（保持对话交替）
+            // 记录本轮原文，供下一轮作为 assistant 消息回灌（保持对话交替）。
+            // 首轮必须先把用户问题写进历史：下一轮的 Question 会被 Observation 取代，
+            // 而首轮历史是空的，不补这一步模型就只看得到工具结果、看不到原始问题。
+            if (round == 1)
+                workingHistory.Add(new ChatMessage
+                {
+                    Role = MessageRole.User,
+                    Content = request.Question
+                });
             workingHistory.Add(new ChatMessage
             {
                 Role = MessageRole.Assistant,
@@ -135,9 +149,9 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                 yield return new AgentStepAdded(observation);
                 yield return new AgentStepFinished(observation.Id);
 
-                nextQuestion =
-                    "Observation:\n" + observationText +
-                    Texts.Get("agentorchestrator.0162");
+                observations.Add(observationText);
+                nextQuestion = BuildObservationPrompt(observations)
+                    + Texts.Get("agentorchestrator.0162");
                 continue;
             }
 
@@ -192,6 +206,7 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                 .GroupBy(r => r.Chunk.Id).Select(g => g.First()).ToList();
 
         var nextQuestion = request.Question;
+        var observations = new List<string>();
         var maxRounds = Math.Max(1, Math.Min(request.MaxRounds, 4));
         yield return new AgentStatus(_tools.AnyEnabled(request)
             ? Texts.Get("agentorchestrator.0167") : Texts.Get("agentorchestrator.0168"));
@@ -208,6 +223,8 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                 _tools.BuildPrompt(request, direct: true), _tools.AnyEnabled(request));
             if (!string.IsNullOrWhiteSpace(request.MemoryPrompt))
                 system = request.MemoryPrompt + "\n\n" + system;
+            if (!string.IsNullOrWhiteSpace(request.SkillPrompt))
+                system = request.SkillPrompt + "\n\n" + system;
             if (round == maxRounds)
                 system += Texts.Get("agentorchestrator.0170");
 
@@ -254,6 +271,13 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
 
             var rawText = raw.ToString();
             var output = AgentOutputParser.ParseDirect(rawText, round);
+            // 同 ReAct 路径：首轮把用户问题补进历史，否则工具调用后的下一轮丢问题
+            if (round == 1)
+                workingHistory.Add(new ChatMessage
+                {
+                    Role = MessageRole.User,
+                    Content = request.Question
+                });
             workingHistory.Add(new ChatMessage
             {
                 Role = MessageRole.Assistant,
@@ -269,9 +293,9 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                 foreach (var hit in toolResult.Sources)
                     collected.TryAdd(hit.Chunk.Id, hit);
                 var observationText = toolResult.Observation;
-                nextQuestion =
-                    "Observation:\n" + observationText +
-                    Texts.Get("agentorchestrator.0174");
+                observations.Add(observationText);
+                nextQuestion = BuildObservationPrompt(observations)
+                    + Texts.Get("agentorchestrator.0174");
                 continue;
             }
 
@@ -362,6 +386,30 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
             Text = message, IsStreaming = false
         };
         return new AgentStepAdded(step);
+    }
+
+    /// <summary>
+    /// 把本轮之前的全部工具观察拼成下一轮的用户输入。
+    /// 只有一个观察时保持原来的 "Observation:\n…" 形状；多个观察按顺序编号，
+    /// 并在总长度超限时从最早的开始舍弃，避免长工具输出把上下文顶满。
+    /// </summary>
+    private static string BuildObservationPrompt(List<string> observations)
+    {
+        const int maxChars = 6000;
+        if (observations.Count == 1) return "Observation:\n" + observations[0];
+
+        var kept = new List<string>();
+        var total = 0;
+        for (var i = observations.Count - 1; i >= 0; i--)
+        {
+            var block = $"Observation {i + 1}:\n{observations[i]}";
+            if (kept.Count > 0 && total + block.Length > maxChars) break;
+            kept.Insert(0, block);
+            total += block.Length;
+        }
+
+        var dropped = kept.Count < observations.Count;
+        return (dropped ? "…\n\n" : "") + string.Join("\n\n", kept);
     }
 
     private static string Truncate(string text, int max)

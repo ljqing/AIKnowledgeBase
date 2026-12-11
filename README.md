@@ -5,7 +5,7 @@
 ![.NET](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet)
 ![Avalonia](https://img.shields.io/badge/Avalonia-12.1.6-8B5CF6)
 ![sqlite-vec](https://img.shields.io/badge/vector%20db-sqlite--vec%200.1.9-2E5D4E)
-![Tests](https://img.shields.io/badge/tests-183%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-222%20passed-brightgreen)
 
 ---
 
@@ -20,9 +20,11 @@
 - **RAG 问答与引用溯源** — 检索 TopK 片段注入上下文，回答标注来源文档与页码/段落；带相关性门槛，无关问题不会误显示来源。
 - **混合检索增强**（可选） — RRF 融合、MQE 多查询扩展、HyDE 假设文档嵌入；关闭时行为与基础检索完全一致。
 - **四层记忆系统** — 工作 / 情景 / 语义 / 感知记忆，支持 TTL、容量淘汰、整合与遗忘；对话前召回相关记忆（词法 + 向量混合评分、相关性门槛），回答后自动沉淀，长期记忆跨会话可见。
+- **内置离线向量化** — 自带 bge-small-zh-v1.5（int8 量化、512 维）ONNX 模型，首次运行自动下载，无需安装 Ollama 或任何外部嵌入服务；`Auto` 模式下按「本地 Ollama → 内置 ONNX → 在线 API」逐级降级，运行期某级失效会自动切换，缺失时退回关键词检索。
 - **Agent 回答范式** — 直接回答 / ReAct / Plan-and-Solve 三种模式可切换，真正多轮循环调用 `search` 与 `memory` 工具，并实时展示步骤轨迹。
-- **对话体验** — Markdown 渲染（标题、代码、列表、引用、链接）、Enter 发送 / Shift+Enter 换行、会话与消息持久化。
-- **界面** — SukiUI + 定制「知库墨绿 / 米黄」配色，浅色 / 深色双主题，窄窗口适配。
+- **技能与 MCP 扩展** — 应用内维护技能库与 MCP 服务器列表，MCP 工具经适配后与内置工具一并注册给 Agent，可按需开关。
+- **对话体验** — Markdown 渲染（标题、代码、列表、引用、链接）、思考过程可折叠、Enter 发送 / Shift+Enter 换行、会话与消息持久化。
+- **界面** — SukiUI + 定制蓝白主色（#2E7BE6 / 青 #00A3C4），浅色 / 深色两套资源字典（由 `appsettings.json` 的 `theme` 指定），窄窗口适配；自带应用图标（16–256 多尺寸，已嵌入 exe、窗口与侧栏）。
 - **中英文界面** — 顶栏一键切换（按钮显示目标语言代号），设置页亦可下拉选择；文案全部走资源文件，切换后立即生效并记住选择。
 
 ## 界面预览
@@ -36,14 +38,14 @@
 ```
 ┌──────────────────────────────────────────────────────────┐
 │  App        Avalonia 12 + SukiUI + CommunityToolkit.Mvvm  │
-│             对话 / 知识库 / 文档 / 模型库 / 设置 页         │
+│             对话 / 知识库 / 文档 / 模型库 / 技能 / MCP / 设置 │
 ├──────────────────────────────────────────────────────────┤
 │  Core       领域模型与抽象接口（无外部依赖）               │
 │             IRetrievalService / IVectorStore / IAgent...  │
 ├──────────────────────────────────────────────────────────┤
 │  Infrastructure                                          │
 │  SQLite · sqlite-vec · PdfPig · Tesseract · Ollama · RAG  │
-│  Agent 编排 · 分层记忆 · 断点续传下载 · 凭据加密           │
+│  ONNX 嵌入 · Agent 编排 · 分层记忆 · MCP 客户端 · 凭据加密 │
 └──────────────────────────────────────────────────────────┘
 ```
 
@@ -52,9 +54,9 @@
 | `AIKnowledgeBase.Core` | 实体、DTO、枚举与抽象接口，不依赖任何基础设施 |
 | `AIKnowledgeBase.Infrastructure` | 持久化、文档解析、OCR、Embedding、推理引擎、检索、记忆、Agent、下载器 |
 | `AIKnowledgeBase.App` | Avalonia 桌面 UI、MVVM、主题、依赖注入组装 |
-| `AIKnowledgeBase.Tests` | xUnit 单元测试与集成测试（183 个） |
+| `AIKnowledgeBase.Tests` | xUnit 单元测试与集成测试（222 个） |
 
-主要依赖：Avalonia 12.1.6、SukiUI 7.0.1、CommunityToolkit.Mvvm 8.4.2、Microsoft.Data.Sqlite 8.0、sqlite-vec 0.1.9、PdfPig 0.1.16、Tesseract 5.2.0、Markdig 0.37、xUnit 2.9.2。
+主要依赖：Avalonia 12.1.6、SukiUI 7.0.1、CommunityToolkit.Mvvm 8.4.2、Microsoft.Data.Sqlite 8.0、sqlite-vec 0.1.9、PdfPig 0.1.16、Tesseract 5.2.0、Microsoft.ML.OnnxRuntime 1.20.1、Markdig 0.37、xUnit 2.9.2。
 
 ## 快速开始
 
@@ -96,6 +98,9 @@ dotnet run --project src/AIKnowledgeBase.App
 | `inference:ollamaBaseUrl` | Ollama 服务地址 | `http://localhost:11434` |
 | `inference:localModel` | 本地对话模型 | `qwen2.5:7b-instruct-q4_K_M` |
 | `embedding:model` | 本地 Embedding 模型 | `bge-m3:latest` |
+| `embedding:source` | 嵌入来源：`Auto`（走降级链）/ `Local` / `Onnx` / `Online` | `Auto` |
+| `embedding:fallbackOrder` | `Auto` 模式的降级顺序 | `Local,Onnx,Online` |
+| `embedding:onnxDirectory` | 内置 ONNX 模型目录，留空使用 `%APPDATA%\AIKnowledgeBase\models` | 空 |
 | `indexing:chunkTokens` / `overlapTokens` | 切分长度与重叠 | `512` / `50` |
 | `indexing:topK` | 默认检索条数 | `5` |
 | `ocr:enabled` / `language` | OCR 开关与语言包 | `true` / `chi_sim` |
@@ -118,14 +123,14 @@ AIKnowledgeBase/
 ├── src/
 │   ├── AIKnowledgeBase.Core/          # 领域模型与抽象
 │   ├── AIKnowledgeBase.Infrastructure/
-│   │   ├── AI/                        # 检索、推理、Agent、下载、向量库
+│   │   ├── AI/                        # 检索、推理、Agent、下载、向量库、ONNX 嵌入
 │   │   ├── Memory/                    # 四层记忆
 │   │   ├── Parsing/ OCR/              # 文档解析与 OCR
 │   │   ├── Persistence/ Security/     # SQLite、凭据加密
 │   │   └── runtimes/                  # sqlite-vec 各平台原生库
-│   └── AIKnowledgeBase.App/           # Avalonia UI 与配置
+│   └── AIKnowledgeBase.App/           # Avalonia UI、主题、Assets（含 app-icon*.png / .ico）
 ├── tests/AIKnowledgeBase.Tests/
-├── tools/DeepSeekProbe/               # 在线 API 探测工具
+├── tools/                             # 图标生成脚本 make_icon.py、在线 API 探测工具
 ├── docs/screenshots/                  # README 界面预览图
 └── doc/                               # 需求、设计、UI 规范与原型
 ```
@@ -136,16 +141,16 @@ AIKnowledgeBase/
 dotnet test AIKnowledgeBase.slnx --nologo
 ```
 
-当前全量 **183/183 通过**，覆盖文档解析与索引、OCR、下载与断点续传、在线/本地推理、RAG 门槛与混合检索、sqlite-vec KNN 与迁移、记忆系统、Agent 编排与会话持久化。
+当前全量 **222/222 通过**，覆盖文档解析与索引、OCR、下载与断点续传、在线/本地推理、RAG 门槛与混合检索、sqlite-vec KNN 与迁移、记忆系统、Agent 编排与会话持久化、ONNX 分词与向量维度一致性、嵌入降级链、界面文案本地化。
 
 ## 已知限制
 
 - 语义记忆由规则抽取产生（自我介绍、身份职业、居住地、偏好、"记住…"、长期规则几类表述），不是 LLM 抽取，宁可少记也不误记。
-- 记忆向量召回依赖本地 Embedding 模型；未安装或服务离线时记忆检索自动退回纯词法，不影响对话。
+- 记忆向量召回默认走内置 ONNX 模型，无需外部服务；模型文件缺失且离线时自动退回纯词法，不影响对话。
 - 感知记忆目前保存「OCR 文本 + 原图路径」，尚未实现真正的跨模态向量检索。
 - 语义记忆中的「知识图谱」降级为 `knowledgeType` 结构化过滤，未做实体关系抽取。
 - MQE / HyDE 默认关闭，因为会增加 LLM 调用成本。
-- DeepSeek 不提供 embeddings API，在线 Embedding 走 OpenAI 兼容 `/embeddings`，不可用时自动降级关键词检索。
+- DeepSeek 不提供 embeddings API，在线 Embedding 走 OpenAI 兼容 `/embeddings`；在线不可用时由内置 ONNX 接续，不会中断检索。
 - sqlite-vec 原生扩展必须随发布包分发；缺失时应用仍可运行，但向量检索退化为全表扫描。
 
 ---

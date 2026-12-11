@@ -73,44 +73,58 @@ public static class MemoryExtractor
 
         foreach (var clause in SplitClauses(userText))
         {
-            if (IsQuestion(clause)) continue;
-
-            // 每条记忆只保留命中的那一小句（"我叫李雷"），而不是整段输入：
-            // 一条记忆越原子，后面的召回越准，也不会被同一句里的其它信息干扰。
-            var m = ExplicitRemember.Match(clause);
-            if (m.Success)
+            // 一句话里常常"陈述 + 追问"混在一起（"我是一名程序员，现在失业，能做些什么"）。
+            // 整句按疑问句丢掉会把前面的自我介绍一起扔了，所以先切句、再切逗号碎片，
+            // 只让真正带疑问的碎片被过滤。
+            foreach (var fragment in SplitFragments(clause))
             {
-                Add(m.Value, PreferenceExpr.IsMatch(m.Value) ? Preference : Factual, 0.9);
-                continue;
+                if (IsQuestion(fragment)) continue;
+
+                // 每条记忆只保留命中的那一小句（"我叫李雷"），而不是整段输入：
+                // 一条记忆越原子，后面的召回越准，也不会被同一句里的其它信息干扰。
+                var m = ExplicitRemember.Match(fragment);
+                if (m.Success)
+                {
+                    Add(m.Value, PreferenceExpr.IsMatch(m.Value) ? Preference : Factual, 0.9);
+                    continue;
+                }
+
+                m = LongTermRule.Match(fragment);
+                if (m.Success)
+                    Add(m.Value, Rule, 0.9);
+
+                m = SelfIntro.Match(fragment);
+                if (m.Success && IsPlausibleName(m.Groups["v"].Value))
+                    Add(m.Value, Factual, 0.9);
+
+                m = SelfRole.Match(fragment);
+                if (m.Success)
+                    Add(m.Value, Factual, 0.85);
+
+                m = Residence.Match(fragment);
+                if (m.Success)
+                    Add(m.Value, Factual, 0.8);
+
+                m = PreferenceExpr.Match(fragment);
+                if (m.Success && !IsTransient(fragment))
+                    Add(m.Value, Preference, 0.85);
             }
-
-            m = LongTermRule.Match(clause);
-            if (m.Success)
-                Add(m.Value, Rule, 0.9);
-
-            m = SelfIntro.Match(clause);
-            if (m.Success && IsPlausibleName(m.Groups["v"].Value))
-                Add(m.Value, Factual, 0.9);
-
-            m = SelfRole.Match(clause);
-            if (m.Success)
-                Add(m.Value, Factual, 0.85);
-
-            m = Residence.Match(clause);
-            if (m.Success)
-                Add(m.Value, Factual, 0.8);
-
-            m = PreferenceExpr.Match(clause);
-            if (m.Success && !IsTransient(clause))
-                Add(m.Value, Preference, 0.85);
         }
 
         return results.Count <= MaxCandidates ? results : results.Take(MaxCandidates).ToList();
     }
 
-    /// <summary>按句末标点切句；逗号不切，避免把"我是程序员，平时用 C#"拆成两半。</summary>
+    /// <summary>按句末标点切句；逗号不在这里切，留给 <see cref="SplitFragments"/> 处理。</summary>
     private static IEnumerable<string> SplitClauses(string text)
         => text.Split(new[] { '。', '！', '？', '!', '?', '；', ';', '\n', '\r' },
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>
+    /// 句内按逗号切成碎片。"我是程序员，平时用 C#" 切成两片后，前一片仍能抽出职业，
+    /// 后一片没有主语自然什么都抽不到，不会连带把前一片的疑问标记传染过来。
+    /// </summary>
+    private static IEnumerable<string> SplitFragments(string clause)
+        => clause.Split(new[] { '，', ',', '、' },
             StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     /// <summary>疑问句不当作事实抽取，否则"你知道我喜欢什么吗"会被记成偏好。</summary>

@@ -87,6 +87,8 @@ public sealed partial class KnowledgeBaseViewModel : ViewModelBase
             NewKnowledgeBaseDescription = "";
             Message = Texts.Format("knowledgebase.0072", kb.Name);
             await LoadAsync();
+            // 通知对话页与文档页刷新知识库下拉，避免新建的库要重启才出现
+            WeakReferenceMessenger.Default.Send(new KnowledgeBaseCreatedMessage(kb.Id));
         }
         catch (Exception ex)
         {
@@ -141,3 +143,6 @@ public sealed record OpenDocumentsMessage(Guid KnowledgeBaseId);
 
 /// <summary>知识库已删除，对话页据此刷新知识库范围下拉。</summary>
 public sealed record KnowledgeBaseDeletedMessage(Guid KnowledgeBaseId);
+
+/// <summary>知识库已新建，对话页与文档页据此刷新知识库下拉。</summary>
+public sealed record KnowledgeBaseCreatedMessage(Guid KnowledgeBaseId);

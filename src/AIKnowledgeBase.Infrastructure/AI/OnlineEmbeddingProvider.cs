@@ -15,8 +15,11 @@ public sealed class OnlineEmbeddingProvider : IEmbeddingProvider
 {
     private readonly OnlineApiService _api;
     private readonly HttpClient _http;
+    private int _dimensions;
 
     public EmbeddingKind Kind => EmbeddingKind.Online;
+
+    public int Dimensions => _dimensions;
 
     public OnlineEmbeddingProvider(OnlineApiService api, HttpClient? http = null)
     {
@@ -65,7 +68,13 @@ public sealed class OnlineEmbeddingProvider : IEmbeddingProvider
             result[index] = values.ToArray();
         }
 
-        return Enumerable.Range(0, list.Count).Select(i => result.TryGetValue(i, out var v) ? v : Array.Empty<float>()).ToArray();
+        var vectors = Enumerable.Range(0, list.Count)
+            .Select(i => result.TryGetValue(i, out var v) ? v : Array.Empty<float>())
+            .ToArray();
+
+        var dim = vectors.FirstOrDefault(v => v is { Length: > 0 })?.Length ?? 0;
+        if (dim > 0) _dimensions = dim;
+        return vectors;
     }
 
     private static string TrimEnd(string url) => url.TrimEnd('/');

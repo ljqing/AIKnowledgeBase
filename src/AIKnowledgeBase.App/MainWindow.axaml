@@ -6,6 +6,7 @@
         x:Class="AIKnowledgeBase.App.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="{svc:Text xaml.0001}"
+        Icon="avares://AIKnowledgeBase/Assets/app-icon-256.png"
         Width="800" Height="600"
         MinWidth="400" MinHeight="300"
         WindowStartupLocation="CenterScreen"
@@ -31,6 +32,12 @@
         <DataTemplate DataType="vm:SettingsViewModel">
             <views:SettingsView/>
         </DataTemplate>
+        <DataTemplate DataType="vm:SkillLibraryViewModel">
+            <views:SkillLibraryView/>
+        </DataTemplate>
+        <DataTemplate DataType="vm:McpServerViewModel">
+            <views:McpServerView/>
+        </DataTemplate>
     </Window.DataTemplates>
 
     <Grid ColumnDefinitions="Auto,*">
@@ -45,12 +52,9 @@
                     <StackPanel DockPanel.Dock="Top" Margin="0,22,0,14">
                         <Grid ColumnDefinitions="*,Auto" Margin="20,0,12,26">
                             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="11">
-                                <Border Width="34" Height="34" CornerRadius="4"
-                                        Background="{DynamicResource BrandBrush}">
-                                    <TextBlock Text="{svc:Text xaml.0002}" FontSize="19" FontWeight="Bold"
-                                               Foreground="{DynamicResource BrandForegroundBrush}"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                </Border>
+                                <Image Source="avares://AIKnowledgeBase/Assets/app-icon-64.png"
+                                       Width="34" Height="34" VerticalAlignment="Center"
+                                       RenderOptions.BitmapInterpolationMode="HighQuality"/>
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock Text="{svc:Text xaml.0003}" FontSize="17" FontWeight="Bold"
                                                FontFamily="{DynamicResource FontDisplay}"
@@ -95,6 +99,20 @@
                             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                                 <PathIcon Width="16" Height="16" Data="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
                                 <TextBlock Text="{svc:Text nav.models}" FontSize="13"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="nav" Margin="0,0,0,2" Height="36" HorizontalAlignment="Stretch"
+                                Command="{Binding NavigateCommand}" CommandParameter="skills">
+                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                <PathIcon Width="16" Height="16" Data="M12 2l2.6 5.9 6.4.6-4.8 4.3 1.4 6.2-5.6-3.3-5.6 3.3 1.4-6.2L3 8.5l6.4-.6z"/>
+                                <TextBlock Text="{svc:Text nav.skills}" FontSize="13"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="nav" Margin="0,0,0,2" Height="36" HorizontalAlignment="Stretch"
+                                Command="{Binding NavigateCommand}" CommandParameter="mcp">
+                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                <PathIcon Width="16" Height="16" Data="M12 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM5 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM19 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM12 7v6M12 13l-6 3M12 13l6 3"/>
+                                <TextBlock Text="{svc:Text nav.mcp}" FontSize="13"/>
                             </StackPanel>
                         </Button>
                         <Button Classes="nav" Margin="0,0,0,2" Height="36" HorizontalAlignment="Stretch"
@@ -145,6 +163,16 @@
                             Padding="0" HorizontalContentAlignment="Center" HorizontalAlignment="Stretch"
                             Command="{Binding NavigateCommand}" CommandParameter="models">
                         <PathIcon Width="18" Height="18" Data="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+                    </Button>
+                    <Button Classes="nav" ToolTip.Tip="{svc:Text nav.skills}" Margin="4,0" Height="34"
+                            Padding="0" HorizontalContentAlignment="Center" HorizontalAlignment="Stretch"
+                            Command="{Binding NavigateCommand}" CommandParameter="skills">
+                        <PathIcon Width="18" Height="18" Data="M12 2l2.6 5.9 6.4.6-4.8 4.3 1.4 6.2-5.6-3.3-5.6 3.3 1.4-6.2L3 8.5l6.4-.6z"/>
+                    </Button>
+                    <Button Classes="nav" ToolTip.Tip="{svc:Text nav.mcp}" Margin="4,0" Height="34"
+                            Padding="0" HorizontalContentAlignment="Center" HorizontalAlignment="Stretch"
+                            Command="{Binding NavigateCommand}" CommandParameter="mcp">
+                        <PathIcon Width="18" Height="18" Data="M12 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM5 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM19 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM12 7v6M12 13l-6 3M12 13l6 3"/>
                     </Button>
                     <Button Classes="nav" ToolTip.Tip="{svc:Text nav.settings}" Margin="4,0" Height="34"
                             Padding="0" HorizontalContentAlignment="Center" HorizontalAlignment="Stretch"
