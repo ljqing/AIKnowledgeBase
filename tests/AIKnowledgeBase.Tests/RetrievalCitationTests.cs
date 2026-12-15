@@ -128,6 +128,22 @@ public class RetrievalCitationTests
     }
 
     [Fact]
+    public void Grounding_RejectsChineseAnswer_WhoseNumberingMatchesVocabularyList()
+    {
+        // 实际回归：问「四年级下册第三课是啥」，回答里的编号与二年级词语表序号
+        // 撞出 "1 2 3" 三元组，曾把二年级词语表页码挂成参考资料
+        var chunks = new[]
+        {
+            Hit("词语表课文 1 看见 2 天空 3 办法 课文 1 花园 2 杨树 3 写字 4 农事 课文 4 一同 5 评奖 6 出国")
+        };
+        var answer = "第三课是《天窗》。\n"
+            + "- 课后三题：1. 天窗在哪？2. 什么情况下？3. 体会句子。\n"
+            + "第一单元课文顺序：1→2→3→4，本课是 3。";
+
+        Assert.False(CitationGrounding.IsGrounded(answer, chunks));
+    }
+
+    [Fact]
     public void Grounding_KeepsShortEnglishAnswers()
     {
         var chunks = new[] { Hit("Area is measured in square units.") };

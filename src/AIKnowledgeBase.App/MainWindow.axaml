@@ -38,6 +38,9 @@
         <DataTemplate DataType="vm:McpServerViewModel">
             <views:McpServerView/>
         </DataTemplate>
+        <DataTemplate DataType="vm:PptGeneratorViewModel">
+            <views:PptGeneratorView/>
+        </DataTemplate>
     </Window.DataTemplates>
 
     <Grid ColumnDefinitions="Auto,*">
@@ -92,6 +95,13 @@
                             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                                 <PathIcon Width="16" Height="16" Data="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2z"/>
                                 <TextBlock Text="{svc:Text nav.chat}" FontSize="13"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="nav" Margin="0,0,0,2" Height="36" HorizontalAlignment="Stretch"
+                                Command="{Binding NavigateCommand}" CommandParameter="ppt">
+                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                <PathIcon Width="16" Height="16" Data="M2 3a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-7v2h3a1 1 0 1 1 0 2H8a1 1 0 1 1 0-2h3v-2H4a2 2 0 0 1-2-2V3zm2 0v11h16V3H4zm2 3h12v2H6V6zm0 4h8v2H6v-2z"/>
+                                <TextBlock Text="{svc:Text nav.ppt}" FontSize="13"/>
                             </StackPanel>
                         </Button>
                         <Button Classes="nav" Margin="0,0,0,2" Height="36" HorizontalAlignment="Stretch"
@@ -158,6 +168,11 @@
                             Padding="0" HorizontalContentAlignment="Center" HorizontalAlignment="Stretch"
                             Command="{Binding NavigateCommand}" CommandParameter="chat">
                         <PathIcon Width="18" Height="18" Data="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2z"/>
+                    </Button>
+                    <Button Classes="nav" ToolTip.Tip="{svc:Text nav.ppt}" Margin="4,0" Height="34"
+                            Padding="0" HorizontalContentAlignment="Center" HorizontalAlignment="Stretch"
+                            Command="{Binding NavigateCommand}" CommandParameter="ppt">
+                        <PathIcon Width="18" Height="18" Data="M2 3a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-7v2h3a1 1 0 1 1 0 2H8a1 1 0 1 1 0-2h3v-2H4a2 2 0 0 1-2-2V3zm2 0v11h16V3H4zm2 3h12v2H6V6zm0 4h8v2H6v-2z"/>
                     </Button>
                     <Button Classes="nav" ToolTip.Tip="{svc:Text nav.models}" Margin="4,0" Height="34"
                             Padding="0" HorizontalContentAlignment="Center" HorizontalAlignment="Stretch"

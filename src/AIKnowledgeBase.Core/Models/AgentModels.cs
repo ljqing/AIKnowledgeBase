@@ -66,6 +66,8 @@ public sealed record AgentRequest
     public bool UseIpLookup { get; init; }
     /// <summary>是否向模型开放 weather 工具（城市/地址查天气）。</summary>
     public bool UseWeather { get; init; }
+    /// <summary>是否向模型开放 generate_ppt 工具（把结构化大纲生成 .pptx 文件）。</summary>
+    public bool UsePpt { get; init; }
     /// <summary>检索到的相关记忆，作为背景注入每轮 system prompt。</summary>
     public string? MemoryPrompt { get; init; }
     /// <summary>启用技能的提示词片段，注入 system prompt 最前面；为空表示没有启用任何技能。</summary>

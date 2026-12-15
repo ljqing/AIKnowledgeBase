@@ -11,6 +11,7 @@ using AIKnowledgeBase.Infrastructure.Memory;
 using AIKnowledgeBase.Infrastructure.OCR;
 using AIKnowledgeBase.Infrastructure.Parsing;
 using AIKnowledgeBase.Infrastructure.Persistence;
+using AIKnowledgeBase.Infrastructure.Ppt;
 using AIKnowledgeBase.Infrastructure.Security;
 using AIKnowledgeBase.Infrastructure.Skills;
 using AIKnowledgeBase.Infrastructure.Tools;
@@ -144,12 +145,13 @@ public static class ServiceRegistration
             sp.GetRequiredService<IEmbeddingProvider>()));
         services.AddSingleton<MemoryTool>();
 
-        // Agent 工具：时间 + 无头浏览器联网搜索 + IP 归属地 + 天气查询
+        // Agent 工具：时间 + 无头浏览器联网搜索 + IP 归属地 + 天气查询 + PPT 生成
         services.AddSingleton(new TimeTool());
         services.AddSingleton(new WebSearchTool(
             config.ToolBrowserChannel, config.ToolSearchMaxResults));
         services.AddSingleton(new IpLookupTool());
         services.AddSingleton(new WeatherTool());
+        services.AddSingleton(new PptTool(config.PptOutputDirectory));
 
         // 工具统一管理器：无参构造，工具由装配层逐个注册。
         // 新增工具只需实现 IAgentTool 并在此加一行 Register，管理器与编排器都不用改。
@@ -162,6 +164,7 @@ public static class ServiceRegistration
             tools.Register(sp.GetRequiredService<WebSearchTool>());
             tools.Register(sp.GetRequiredService<IpLookupTool>());
             tools.Register(sp.GetRequiredService<WeatherTool>());
+            tools.Register(sp.GetRequiredService<PptTool>());
             return tools;
         });
 
@@ -176,6 +179,12 @@ public static class ServiceRegistration
         services.AddSingleton(sp => new McpRuntime(
             sp.GetRequiredService<IToolManager>(), log));
 
+        // PPT 生成：知识库检索（可选）→ 模型大纲 → OpenXML 排版
+        services.AddSingleton(sp => new PptGenerationService(
+            sp.GetRequiredService<IRetrievalService>(),
+            PptOutput.ResolveDirectory(config.PptOutputDirectory),
+            log));
+
         // ViewModel
         services.AddSingleton<KnowledgeBaseViewModel>();
         services.AddSingleton<DocumentLibraryViewModel>();
@@ -184,6 +193,7 @@ public static class ServiceRegistration
         services.AddSingleton<SkillLibraryViewModel>();
         services.AddSingleton<McpServerViewModel>();
         services.AddSingleton<ChatViewModel>();
+        services.AddSingleton<PptGeneratorViewModel>();
         services.AddSingleton<MainWindowViewModel>();
 
         return services.BuildServiceProvider();

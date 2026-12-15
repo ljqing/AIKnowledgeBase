@@ -95,13 +95,32 @@ public static class CitationGrounding
             {
                 sb.Append(char.ToLowerInvariant(c));
             }
-            else if (sb.Length > 0)
+            else
             {
-                words.Add(sb.ToString());
-                sb.Clear();
+                FlushWord(words, sb);
             }
         }
-        if (sb.Length > 0) words.Add(sb.ToString());
+        FlushWord(words, sb);
         return words;
+    }
+
+    /// <summary>
+    /// 纯数字不算英文词：中文回答里的编号（1 2 3）和教材词语表的序号会撞出
+    /// 相同的三元组，把无关页面误判为来源。
+    /// </summary>
+    private static void FlushWord(List<string> words, StringBuilder sb)
+    {
+        if (sb.Length == 0) return;
+        var hasLetter = false;
+        for (var i = 0; i < sb.Length; i++)
+        {
+            if (char.IsAsciiLetter(sb[i]))
+            {
+                hasLetter = true;
+                break;
+            }
+        }
+        if (hasLetter) words.Add(sb.ToString());
+        sb.Clear();
     }
 }

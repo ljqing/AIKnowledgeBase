@@ -18,6 +18,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private readonly KnowledgeBaseViewModel _knowledgeBases;
     private readonly SkillLibraryViewModel _skills;
     private readonly McpServerViewModel _mcp;
+    private readonly PptGeneratorViewModel _ppt;
     private readonly AppConfig _config;
     private string _pageKey = "knowledge";
 
@@ -39,7 +40,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     public MainWindowViewModel(ModelLibraryViewModel modelLibrary, SettingsViewModel settings,
         ChatViewModel chat, DocumentLibraryViewModel documents, KnowledgeBaseViewModel knowledgeBases,
-        SkillLibraryViewModel skills, McpServerViewModel mcp, AppConfig config)
+        SkillLibraryViewModel skills, McpServerViewModel mcp, PptGeneratorViewModel ppt, AppConfig config)
     {
         _modelLibrary = modelLibrary;
         _settings = settings;
@@ -48,6 +49,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _knowledgeBases = knowledgeBases;
         _skills = skills;
         _mcp = mcp;
+        _ppt = ppt;
         _config = config;
         currentPage = _knowledgeBases;
         WeakReferenceMessenger.Default.Register<OpenDocumentsMessage>(this, (_, message) =>
@@ -73,7 +75,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         _pageKey = page switch
         {
-            "documents" or "chat" or "models" or "settings" or "skills" or "mcp" => page,
+            "documents" or "chat" or "ppt" or "models" or "settings" or "skills" or "mcp" => page,
             _ => "knowledge"
         };
 
@@ -81,6 +83,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         {
             "documents" => _documents,
             "chat" => _chat,
+            "ppt" => _ppt,
             "models" => _modelLibrary,
             "settings" => _settings,
             "skills" => _skills,
@@ -96,6 +99,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // 切回对话页时重拉知识库范围下拉，新建的库不必重启才出现
         if (ReferenceEquals(CurrentPage, _chat))
             _ = _chat.RefreshKnowledgeBaseChoicesAsync();
+        if (ReferenceEquals(CurrentPage, _ppt))
+            _ = _ppt.RefreshAsync();
     }
 }
 

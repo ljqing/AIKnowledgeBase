@@ -67,10 +67,16 @@ public sealed class AppConfig
     public int ToolSearchMaxResults { get; init; } = 5;
     /// <summary>是否向 Agent 开放 ip 归属地查询工具。</summary>
     public bool ToolIpLookupEnabled { get; set; } = true;
-    /// <summary>是否向 Agent 开放天气查询工具。</summary>
+    /// <summary>是否向 Agent 开放 weather 工具。</summary>
     public bool ToolWeatherEnabled { get; set; } = true;
+    /// <summary>是否向 Agent 开放 generate_ppt 工具（生成 .pptx 文件）。</summary>
+    public bool ToolPptEnabled { get; set; } = true;
     /// <summary>是否启用模型原生 Function Calling（关闭后回退到提示词文本协议）。</summary>
     public bool ToolFunctionCallingEnabled { get; init; } = true;
+
+    // ---- PPT 生成 ----
+    /// <summary>生成的 .pptx 输出目录；为空则保存到应用数据目录下的 presentations。</summary>
+    public string PptOutputDirectory { get; init; } = "";
 
     // ---- 向量数据库（Milvus） ----
     /// <summary>Milvus gRPC 端点，如 http://localhost:19530。</summary>
@@ -156,7 +162,9 @@ public sealed class AppConfig
             ToolSearchMaxResults = int.TryParse(config["tools:maxResults"], out var mr) ? mr : 5,
             ToolIpLookupEnabled = !string.Equals(config["tools:ipLookup"], "false", StringComparison.OrdinalIgnoreCase),
             ToolWeatherEnabled = !string.Equals(config["tools:weather"], "false", StringComparison.OrdinalIgnoreCase),
+            ToolPptEnabled = !string.Equals(config["tools:ppt"], "false", StringComparison.OrdinalIgnoreCase),
             ToolFunctionCallingEnabled = !string.Equals(config["tools:functionCalling"], "false", StringComparison.OrdinalIgnoreCase),
+            PptOutputDirectory = config["storage:presentationsDirectory"] ?? "",
             VectorStoreEndpoint = !string.IsNullOrWhiteSpace(envMilvusEndpoint)
                 ? envMilvusEndpoint
                 : config["vectorStore:endpoint"] ?? "http://localhost:19530",

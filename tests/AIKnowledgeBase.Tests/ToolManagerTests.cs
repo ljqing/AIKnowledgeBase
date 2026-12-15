@@ -39,8 +39,8 @@ public class ToolManagerTests
     {
         var manager = MakeTools(new RecordingRetrieval());
 
-        Assert.Equal(6, manager.Tools.Count);
-        foreach (var name in new[] { "search", "memory", "time", "web_search", "ip", "weather" })
+        Assert.Equal(7, manager.Tools.Count);
+        foreach (var name in new[] { "search", "memory", "time", "web_search", "ip", "weather", "generate_ppt" })
             Assert.NotNull(manager.Find(name));
         Assert.Null(manager.Find("unknown"));
     }
@@ -172,6 +172,7 @@ public class ToolManagerTests
         tools.Register(new WebSearchTool());
         tools.Register(new IpLookupTool());
         tools.Register(new WeatherTool());
+        tools.Register(new PptTool());
         return tools;
     }
 

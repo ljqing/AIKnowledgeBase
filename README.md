@@ -5,7 +5,7 @@
 ![.NET](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet)
 ![Avalonia](https://img.shields.io/badge/Avalonia-12.1.6-8B5CF6)
 ![Milvus](https://img.shields.io/badge/vector%20db-Milvus-00A1EA)
-![Tests](https://img.shields.io/badge/tests-307%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-318%20passed-brightgreen)
 
 ---
 
@@ -24,8 +24,9 @@
 - **混合检索增强**（可选） — RRF 融合、MQE 多查询扩展、HyDE 假设文档嵌入；关闭时行为与基础检索完全一致。
 - **四层记忆系统** — 工作 / 情景 / 语义 / 感知记忆，支持 TTL、容量淘汰、整合与遗忘；对话前召回相关记忆（词法 + 向量混合评分、相关性门槛），回答后自动沉淀，长期记忆跨会话可见。
 - **内置离线向量化** — 自带 bge-small-zh-v1.5（int8 量化、512 维）ONNX 模型，首次运行自动下载，无需安装 Ollama 或任何外部嵌入服务；`Auto` 模式下按「本地 Ollama → 内置 ONNX → 在线 API」逐级降级，运行期某级失效会自动切换，缺失时退回关键词检索。
-- **Agent 回答范式与原生 Function Calling** — 直接回答 / ReAct / Plan-and-Solve 三种模式可切换；在线 OpenAI 兼容 API 与本地 Ollama 均支持原生 Function Calling（工具 JSON Schema 下发、流式增量解析、单轮多工具调用、`tool` 结果消息回灌），可多轮循环调用 `search`、`memory`、`time`、`web_search`、`ip`、`weather` 等工具（外部工具可在配置中开关），并实时展示步骤轨迹。配置关闭或模型仅返回文本时自动沿用旧版文本工具协议。
+- **Agent 回答范式与原生 Function Calling** — 直接回答 / ReAct / Plan-and-Solve 三种模式可切换；在线 OpenAI 兼容 API 与本地 Ollama 均支持原生 Function Calling（工具 JSON Schema 下发、流式增量解析、单轮多工具调用、`tool` 结果消息回灌），可多轮循环调用 `search`、`memory`、`time`、`web_search`、`ip`、`weather`、`generate_ppt` 等工具（外部工具可在配置中开关），并实时展示步骤轨迹。配置关闭或模型仅返回文本时自动沿用旧版文本工具协议。
 - **技能与 MCP 扩展** — 应用内维护技能库与 MCP 服务器列表，MCP 工具经适配后与内置工具一并注册给 Agent，可按需开关；服务器声明的 `inputSchema` 会随原生 Function Calling 工具定义一并转发给模型。
+- **演示文稿生成（PPT）** — 独立「生成 PPT」页填写主题与补充要求，可选正文页数（5–15）、视觉主题（商务蓝 / 极简灰 / 暖阳橙）、演示语言、生成引擎与知识库素材；模型流式生成结构化大纲后由 OpenXML 直接排版为 16:9 标准 `.pptx`（封面、目录、正文、参考资料、结束页），支持中途停止、最近生成列表与一键打开文件 / 所在文件夹；Agent 在对话中也可调用 `generate_ppt` 工具。
 - **对话体验** — Markdown 渲染（标题、代码、列表、引用、链接）、思考过程可折叠、Enter 发送 / Shift+Enter 换行、会话与消息持久化。
 - **界面** — SukiUI + 定制蓝白主色（#2E7BE6 / 青 #00A3C4），浅色 / 深色两套资源字典（由 `appsettings.json` 的 `theme` 指定），窄窗口适配；自带应用图标（16–256 多尺寸，已嵌入 exe、窗口与侧栏）。
 - **中英文界面** — 顶栏一键切换（按钮显示目标语言代号），设置页亦可下拉选择；文案全部走资源文件，切换后立即生效并记住选择。
@@ -41,14 +42,14 @@
 ```
 ┌──────────────────────────────────────────────────────────┐
 │  App        Avalonia 12 + SukiUI + CommunityToolkit.Mvvm  │
-│             对话 / 知识库 / 文档 / 模型库 / 技能 / MCP / 设置 │
+│          对话 / 知识库 / 文档 / PPT / 模型库 / 技能 / MCP / 设置 │
 ├──────────────────────────────────────────────────────────┤
 │  Core       领域模型与抽象接口（无外部依赖）               │
 │             IRetrievalService / IVectorStore / IAgent...  │
 ├──────────────────────────────────────────────────────────┤
 │  Infrastructure                                          │
 │  SQLite · Milvus · PdfPig · Tesseract · Ollama · RAG  │
-│  ONNX 嵌入 · Agent 编排 · 分层记忆 · MCP/Skill · 工具 · 凭据加密 │
+│ ONNX 嵌入 · Agent 编排 · 分层记忆 · OpenXML PPT · MCP/Skill · 凭据加密 │
 └──────────────────────────────────────────────────────────┘
 ```
 
@@ -57,9 +58,9 @@
 | `AIKnowledgeBase.Core` | 实体、DTO、枚举与抽象接口，不依赖任何基础设施 |
 | `AIKnowledgeBase.Infrastructure` | 持久化、文档解析、OCR、Embedding、推理引擎、检索、记忆、Agent、下载器 |
 | `AIKnowledgeBase.App` | Avalonia 桌面 UI、MVVM、主题、依赖注入组装 |
-| `AIKnowledgeBase.Tests` | xUnit 单元测试与集成测试（307 个） |
+| `AIKnowledgeBase.Tests` | xUnit 单元测试与集成测试（318 个） |
 
-主要依赖：Avalonia 12.1.6、SukiUI 7.0.1、CommunityToolkit.Mvvm 8.4.2、Microsoft.Data.Sqlite 8.0、Milvus 2.4+（官方 C# SDK `Milvus.Client` 3.0.3，gRPC 协议）、PdfPig 0.1.16、Tesseract 5.2.0、Microsoft.ML.OnnxRuntime 1.20.1、Markdig 0.37、xUnit 2.9.2。
+主要依赖：Avalonia 12.1.6、SukiUI 7.0.1、CommunityToolkit.Mvvm 8.4.2、Microsoft.Data.Sqlite 8.0、Milvus 2.4+（官方 C# SDK `Milvus.Client` 3.0.3，gRPC 协议）、PdfPig 0.1.16、Tesseract 5.2.0、Microsoft.ML.OnnxRuntime 1.20.1、DocumentFormat.OpenXml 3.0.1、Markdig 0.37、xUnit 2.9.2。
 
 ## 快速开始
 
@@ -104,6 +105,7 @@ dotnet run --project src/AIKnowledgeBase.App
 2. **准备模型**（仅本地模式）：在「模型库」下载对话模型与 Embedding 模型（默认 `bge-m3:latest`）。未安装本地 Embedding 模型时会自动使用内置 ONNX 模型，全部来源不可用时降级为关键词检索，不阻断导入。
 3. **建立知识库**：在「知识库」新建库，进入「文档」页导入文件并等待索引完成。
 4. **开始问答**：在「对话问答」页选择知识库、回答范式，输入问题后按 Enter 发送。
+5. **生成 PPT**：在「生成 PPT」页填写主题与补充要求，选择页数、主题、语言与知识库素材后点击生成；生成记录保存在「最近生成」列表中，也可在对话中让 Agent 调用 `generate_ppt` 工具。
 
 ## 配置说明
 
@@ -128,7 +130,7 @@ dotnet run --project src/AIKnowledgeBase.App
 | `memory:workingCapacity` / `workingTtlMinutes` | 工作记忆容量与 TTL（分钟） | `50` / `60` |
 | `retrieval:enableMqe` / `enableHyde` | 查询扩展开关（会增加 LLM 调用） | `false` / `false` |
 | `retrieval:enableFallback` / `relaxedMinScore` / `autoExpansion` | 零命中降级召回开关、放宽后的最低分、降级是否借用查询扩展 | `true` / `0.15` / `false` |
-| `tools:time` / `webSearch` / `ipLookup` / `weather` | Agent 外部工具开关 | `true` |
+| `tools:time` / `webSearch` / `ipLookup` / `weather` / `ppt` | Agent 外部工具开关（`ppt` 控制 `generate_ppt`） | `true` |
 | `tools:functionCalling` | Agent 原生 Function Calling 开关；关闭后回退旧版文本工具协议 | `true` |
 | `tools:browserChannel` / `maxResults` | 联网搜索的无头浏览器通道（`chrome` / `msedge` / `chromium`）与返回条数 | `chrome` / `5` |
 | `vectorStore:dimensions` | 向量维度，`0` 表示自动推断 | `0` |
@@ -137,6 +139,7 @@ dotnet run --project src/AIKnowledgeBase.App
 | `vectorStore:database` / `collection` | Milvus 数据库名与分块向量集合名 | `default` / `aikb_chunk_vectors` |
 | `storage:dataDirectory` | 数据目录，留空使用系统应用数据目录 | 空 |
 | `storage:modelsDirectory` | 模型目录，留空使用 `<数据目录>/models` | 空 |
+| `storage:presentationsDirectory` | PPT 输出目录，留空使用 `<数据目录>/presentations` | 空 |
 | `logging:minimumLevel` / `retentionDays` / `maxFileMb` / `debugOutput` | 最低日志级别、保留天数、单文件上限（MB）、是否输出到调试器 | `Info` / `14` / `5` / `true` |
 | `logging:directory` | 日志目录，留空使用 `<数据目录>/logs` | 空 |
 
@@ -157,7 +160,7 @@ AIKnowledgeBase/
 │   │   ├── Memory/                    # 四层记忆
 │   │   ├── Parsing/                   # 文档解析与文本清洗（PDF 版面重建、页眉页脚识别等）
 │   │   ├── OCR/                       # Tesseract OCR
-│   │   ├── Tools/ Mcp/ Skills/        # 内置工具、MCP 客户端与技能库
+│   │   ├── Tools/ Mcp/ Skills/ Ppt/   # 内置工具、MCP 客户端、技能库与 PPT 生成
 │   │   ├── Persistence/ Security/     # SQLite、FTS5、凭据加密
 │   │   └── Logging/ Platform/         # 文件日志、平台适配
 │   └── AIKnowledgeBase.App/           # Avalonia UI、主题、Assets（含 app-icon*.png / .ico）
@@ -174,7 +177,7 @@ AIKnowledgeBase/
 dotnet test AIKnowledgeBase.slnx --nologo
 ```
 
-当前全量 **307/307 通过**，覆盖文档解析与清洗（PDF 行重建、页码与碎片过滤）、按 token 切分、FTS5 关键词索引、OCR、下载与断点续传、在线/本地推理、查询意图判定、RAG 门槛与引用依据校验、混合检索、Milvus C# SDK 网关（gRPC）与集合迁移/维度重建、记忆系统、Agent 编排与原生 Function Calling（工具定义与参数归一化、流式工具调用解析、工具结果历史回灌、引擎降级事件流）、会话持久化、ONNX 分词与向量维度一致性、嵌入降级链、界面文案本地化。
+当前全量 **318/318 通过**，覆盖文档解析与清洗（PDF 行重建、页码与碎片过滤）、按 token 切分、FTS5 关键词索引、OCR、下载与断点续传、在线/本地推理、查询意图判定、RAG 门槛与引用依据校验、混合检索、Milvus C# SDK 网关（gRPC）与集合迁移/维度重建、记忆系统、Agent 编排与原生 Function Calling（工具定义与参数归一化、流式工具调用解析、工具结果历史回灌、引擎降级事件流）、PPT 大纲解析 / OpenXML 排版校验 / 生成服务编排与 `generate_ppt` 工具、会话持久化、ONNX 分词与向量维度一致性、嵌入降级链、界面文案本地化。
 
 ## 已知限制
 
