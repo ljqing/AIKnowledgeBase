@@ -16,15 +16,15 @@
 - **应用内模型下载** — 模型获取、进度查看、暂停/恢复、断点续传（HTTP Range + `.part` + SHA-256）全部在界面完成，无需命令行。
 - **知识库与文档管理** — 知识库独立建库；支持 PDF / DOCX / TXT / Markdown / HTML 导入，自动解析、切分、向量化并建立索引。
 - **本地向量数据库** — 基于 [sqlite-vec](https://github.com/asg017/sqlite-vec) `vec0` 虚拟表的原生 KNN 检索，按知识库隔离，维度自适应，覆盖 Windows / macOS / Linux 五大架构；扩展缺失时自动降级为纯托管扫描。
-- **OCR 识别** — Tesseract 5 + `chi_sim` 语言包，处理图片与扫描版 PDF；OCR 不可用或无可用文本时明确报错，不再写入占位内容。
-- **解析清洗流水线** — PDF 两遍扫描识别跨页页眉页脚并剔除页码，封面/版权页与重复页自动跳过；统一去控制符、私用区乱码、汉字间伪空格；文本层按「有效字符比例」判可用性，伪文本改走 OCR，占位文本不入索引。
-- **按 token 精确切分** — 中文 1 字 = 1 token，窗口与重叠都按 token 计算（不再用字符窗口），句末回退后从实际块尾反推重叠，不跳字；过短碎片仅在同来源位置内合并。
-- **FTS5 关键词索引** — 分块入库时同步写入 `ChunksFts`（bigram 词元 + unicode61），检索先按 bm25 取候选再按统一口径重排；索引不可用时自动退回全表扫描。
-- **RAG 问答与引用溯源** — 检索 TopK 片段注入上下文，回答标注来源文档与页码/段落；带相关性门槛，无关问题不会误显示来源。
+- **OCR 识别** — Tesseract 5 + `chi_sim` 语言包，处理图片与扫描版 PDF；文本层不可用的页逐页回退 OCR（单文档上限 50 页），OCR 不可用或无可用文本时明确报错或跳过该页，不写入占位内容。
+- **解析清洗流水线** — PDF 两遍扫描：按基线聚类重建文本行（保留英文词间空格），识别并剔除跨页页眉页脚、装饰页码与行尾孤立页码；封面/版权页与目录页自动跳过，重复页只保留一份；过滤页脚残留碎片（保留英文、数字与短标题块）；统一去控制符、私用区乱码、汉字间伪空格；文本层按「有效字符比例」判可用性，伪文本改走 OCR，仍不可用的页直接跳过、不入索引。
+- **按 token 精确切分** — 中文 1 字 = 1 token，窗口与重叠都按 token 计算，句末回退后从实际块尾反推重叠，不跳字；过短碎片（默认 <8 token）仅在同来源位置内合并，且按合并后实际 token 数校验上限。
+- **FTS5 关键词索引** — 分块入库时同事务写入 `ChunksFts`（中文单字 + bigram、英文/数字整词，`unicode61`），检索先按 bm25 取候选再按统一口径重排；长问句的词元均匀抽样保留首尾，索引不可用时自动退回全表扫描。
+- **RAG 问答与引用溯源** — 检索 TopK 片段注入上下文，回答标注来源文档与页码/段落；检索前先做意图判定，闲聊/身份/时间日期类问题不查知识库；回答后按文本证据（中文 4 字连续片段 / 英文 3 词连续片段）逐片段校验引用，未真正使用资料的回答不挂来源；降级召回的弱命中不展示为引用。
 - **混合检索增强**（可选） — RRF 融合、MQE 多查询扩展、HyDE 假设文档嵌入；关闭时行为与基础检索完全一致。
 - **四层记忆系统** — 工作 / 情景 / 语义 / 感知记忆，支持 TTL、容量淘汰、整合与遗忘；对话前召回相关记忆（词法 + 向量混合评分、相关性门槛），回答后自动沉淀，长期记忆跨会话可见。
 - **内置离线向量化** — 自带 bge-small-zh-v1.5（int8 量化、512 维）ONNX 模型，首次运行自动下载，无需安装 Ollama 或任何外部嵌入服务；`Auto` 模式下按「本地 Ollama → 内置 ONNX → 在线 API」逐级降级，运行期某级失效会自动切换，缺失时退回关键词检索。
-- **Agent 回答范式** — 直接回答 / ReAct / Plan-and-Solve 三种模式可切换，真正多轮循环调用 `search` 与 `memory` 工具，并实时展示步骤轨迹。
+- **Agent 回答范式** — 直接回答 / ReAct / Plan-and-Solve 三种模式可切换，真正多轮循环调用 `search`、`memory`、`time`、`web_search`、`ip`、`weather` 等工具（外部工具可在配置中开关），并实时展示步骤轨迹。
 - **技能与 MCP 扩展** — 应用内维护技能库与 MCP 服务器列表，MCP 工具经适配后与内置工具一并注册给 Agent，可按需开关。
 - **对话体验** — Markdown 渲染（标题、代码、列表、引用、链接）、思考过程可折叠、Enter 发送 / Shift+Enter 换行、会话与消息持久化。
 - **界面** — SukiUI + 定制蓝白主色（#2E7BE6 / 青 #00A3C4），浅色 / 深色两套资源字典（由 `appsettings.json` 的 `theme` 指定），窄窗口适配；自带应用图标（16–256 多尺寸，已嵌入 exe、窗口与侧栏）。
@@ -48,7 +48,7 @@
 ├──────────────────────────────────────────────────────────┤
 │  Infrastructure                                          │
 │  SQLite · sqlite-vec · PdfPig · Tesseract · Ollama · RAG  │
-│  ONNX 嵌入 · Agent 编排 · 分层记忆 · MCP 客户端 · 凭据加密 │
+│  ONNX 嵌入 · Agent 编排 · 分层记忆 · MCP/Skill · 工具 · 凭据加密 │
 └──────────────────────────────────────────────────────────┘
 ```
 
@@ -87,7 +87,7 @@ dotnet run --project src/AIKnowledgeBase.App
 ### 首次使用
 
 1. **配置引擎**：进入「设置」选择本地 Ollama 或在线 API；在线模式填入 Base URL、Key 与模型名后可点击测试连接。
-2. **准备模型**（仅本地模式）：在「模型库」下载对话模型与 Embedding 模型（默认 `bge-m3:latest`）。未安装 Embedding 模型时索引会自动降级为关键词检索，不阻断导入。
+2. **准备模型**（仅本地模式）：在「模型库」下载对话模型与 Embedding 模型（默认 `bge-m3:latest`）。未安装本地 Embedding 模型时会自动使用内置 ONNX 模型，全部来源不可用时降级为关键词检索，不阻断导入。
 3. **建立知识库**：在「知识库」新建库，进入「文档」页导入文件并等待索引完成。
 4. **开始问答**：在「对话问答」页选择知识库、回答范式，输入问题后按 Enter 发送。
 
@@ -97,23 +97,33 @@ dotnet run --project src/AIKnowledgeBase.App
 
 | 配置节点 | 说明 | 默认 |
 | --- | --- | --- |
+| `theme` | 界面主题（`Light` / `Dark`） | `Light` |
 | `inference:defaultEngine` | 默认推理引擎（`Local` / `Online`） | `Local` |
 | `inference:ollamaBaseUrl` | Ollama 服务地址 | `http://localhost:11434` |
 | `inference:localModel` | 本地对话模型 | `qwen2.5:7b-instruct-q4_K_M` |
+| `inference:healthCheckTimeoutMs` / `autoSwitch` | 引擎连通性探测超时（毫秒）/ 引擎不可用时自动切换 | `4000` / `true` |
 | `embedding:model` | 本地 Embedding 模型 | `bge-m3:latest` |
 | `embedding:source` | 嵌入来源：`Auto`（走降级链）/ `Local` / `Onnx` / `Online` | `Auto` |
 | `embedding:fallbackOrder` | `Auto` 模式的降级顺序 | `Local,Onnx,Online` |
-| `embedding:onnxDirectory` | 内置 ONNX 模型目录，留空使用 `%APPDATA%\AIKnowledgeBase\models` | 空 |
+| `embedding:onnxDirectory` | 内置 ONNX 模型目录，留空使用 `<数据目录>/models/bge-small-zh` | 空 |
 | `indexing:chunkTokens` / `overlapTokens` | 切分长度与重叠 | `512` / `50` |
 | `indexing:topK` | 默认检索条数 | `5` |
-| `ocr:enabled` / `language` | OCR 开关与语言包 | `true` / `chi_sim` |
+| `ocr:enabled` / `language` | OCR 开关与语言包（如 `chi_sim` / `eng` / `chi_sim+eng`） | `true` / `chi_sim` |
+| `ocr:tessdataDirectory` | 含 `.traineddata` 的语言包目录，留空使用应用目录下 `tessdata` | 空 |
 | `memory:enabled` / `autoRecord` | 分层记忆与自动沉淀 | `true` / `true` |
+| `memory:workingCapacity` / `workingTtlMinutes` | 工作记忆容量与 TTL（分钟） | `50` / `60` |
 | `retrieval:enableMqe` / `enableHyde` | 查询扩展开关（会增加 LLM 调用） | `false` / `false` |
+| `retrieval:enableFallback` / `relaxedMinScore` / `autoExpansion` | 零命中降级召回开关、放宽后的最低分、降级是否借用查询扩展 | `true` / `0.15` / `false` |
+| `tools:time` / `webSearch` / `ipLookup` / `weather` | Agent 外部工具开关 | `true` |
+| `tools:browserChannel` / `maxResults` | 联网搜索的无头浏览器通道（`chrome` / `msedge` / `chromium`）与返回条数 | `chrome` / `5` |
 | `vectorStore:dimensions` | 向量维度，`0` 表示自动推断 | `0` |
 | `vectorStore:extensionPath` | sqlite-vec 扩展路径，留空按 RID 自动定位 | 空 |
 | `storage:dataDirectory` | 数据目录，留空使用系统应用数据目录 | 空 |
+| `storage:modelsDirectory` | 模型目录，留空使用 `<数据目录>/models` | 空 |
+| `logging:minimumLevel` / `retentionDays` / `maxFileMb` / `debugOutput` | 最低日志级别、保留天数、单文件上限（MB）、是否输出到调试器 | `Info` / `14` / `5` / `true` |
+| `logging:directory` | 日志目录，留空使用 `<数据目录>/logs` | 空 |
 
-- 默认数据目录：`%APPDATA%\AIKnowledgeBase`（macOS / Linux 为对应应用数据目录），数据库为 `knowledge.db`。
+- 默认数据目录：`%APPDATA%\AIKnowledgeBase`（macOS / Linux 为对应应用数据目录），数据库为 `knowledge.db`，日志位于其下 `logs`。
 - API Key 使用 AES-256 + PBKDF2 加密后存于本地 `credentials.dat`，不写入数据库；界面密钥框留空表示不修改。
 - 也可通过环境变量 `AIKB_SQLITE_VEC_PATH` 指定 sqlite-vec 扩展文件位置。
 
@@ -126,12 +136,16 @@ AIKnowledgeBase/
 ├── src/
 │   ├── AIKnowledgeBase.Core/          # 领域模型与抽象
 │   ├── AIKnowledgeBase.Infrastructure/
-│   │   ├── AI/                        # 检索、推理、Agent、下载、向量库、ONNX 嵌入
+│   │   ├── AI/                        # 检索、意图判定、引用校验、推理、Agent、下载、向量库、ONNX 嵌入
 │   │   ├── Memory/                    # 四层记忆
-│   │   ├── Parsing/ OCR/              # 文档解析与 OCR
-│   │   ├── Persistence/ Security/     # SQLite、凭据加密
+│   │   ├── Parsing/                   # 文档解析与文本清洗（PDF 版面重建、页眉页脚识别等）
+│   │   ├── OCR/                       # Tesseract OCR
+│   │   ├── Tools/ Mcp/ Skills/        # 内置工具、MCP 客户端与技能库
+│   │   ├── Persistence/ Security/     # SQLite、FTS5、凭据加密
+│   │   ├── Logging/ Platform/         # 文件日志、平台适配
 │   │   └── runtimes/                  # sqlite-vec 各平台原生库
 │   └── AIKnowledgeBase.App/           # Avalonia UI、主题、Assets（含 app-icon*.png / .ico）
+├── strings/                           # zh-CN / en-US 界面与日志文案
 ├── tests/AIKnowledgeBase.Tests/
 ├── tools/                             # 图标生成脚本 make_icon.py、在线 API 探测工具
 ├── docs/screenshots/                  # README 界面预览图
@@ -144,7 +158,7 @@ AIKnowledgeBase/
 dotnet test AIKnowledgeBase.slnx --nologo
 ```
 
-当前全量 **283/283 通过**，覆盖文档解析与索引、OCR、下载与断点续传、在线/本地推理、RAG 门槛与混合检索、sqlite-vec KNN 与迁移、记忆系统、Agent 编排与会话持久化、ONNX 分词与向量维度一致性、嵌入降级链、界面文案本地化。
+当前全量 **283/283 通过**，覆盖文档解析与清洗（PDF 行重建、页码与碎片过滤）、按 token 切分、FTS5 关键词索引、OCR、下载与断点续传、在线/本地推理、查询意图判定、RAG 门槛与引用依据校验、混合检索、sqlite-vec KNN 与迁移、记忆系统、Agent 编排与会话持久化、ONNX 分词与向量维度一致性、嵌入降级链、界面文案本地化。
 
 ## 已知限制
 
@@ -155,6 +169,9 @@ dotnet test AIKnowledgeBase.slnx --nologo
 - MQE / HyDE 默认关闭，因为会增加 LLM 调用成本。
 - DeepSeek 不提供 embeddings API，在线 Embedding 走 OpenAI 兼容 `/embeddings`；在线不可用时由内置 ONNX 接续，不会中断检索。
 - sqlite-vec 原生扩展必须随发布包分发；缺失时应用仍可运行，但向量检索退化为全表扫描。
+- 扫描版 PDF 的 OCR 回退单文档最多处理 50 页，超出部分跳过，避免超大扫描件卡死索引。
+- 查询意图判定基于中英文规则词表；引用依据校验基于原文片段重合（中文 4 字 / 英文 3 词，短回答不做校验），若模型把中文资料完全译成英文且无原文词重合，可能不显示来源。
+- PDF 页码识别针对常见教材版式（装饰页码、页眉页脚重复行、行尾孤立页码）；版式差异较大的 PDF 仍可能残留页眉页脚文本或误删末行数字，导入后可在文档分块中抽查。
 
 ---
 
