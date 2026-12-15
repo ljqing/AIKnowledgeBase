@@ -215,4 +215,148 @@ public class OnlineInferenceEngineTests
             Directory.Delete(dir, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task GenerateEventsAsync_ShouldParseFragmentedToolCallsAndSendTools()
+    {
+        var (api, dir) = CreateApiWithDefaultConfig();
+        try
+        {
+            await api.SaveAsync(new ProviderConfig
+            {
+                ProviderType = "OpenAI", DisplayName = "Test",
+                BaseUrl = "https://api.test.com/v1", DefaultModel = "m", IsDefault = true
+            }, null, CancellationToken.None);
+
+            var sse =
+                "data: {\"choices\":[{\"delta\":{\"content\":\"查一下\"}}]}\n" +
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_abc\",\"type\":\"function\",\"function\":{\"name\":\"weather\",\"arguments\":\"{\\\"ci\"}}]}}]}\n" +
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"ty\\\":\\\"北京\\\"}\"}}]}}]}\n" +
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"call_def\",\"type\":\"function\",\"function\":{\"name\":\"time\",\"arguments\":\"{\\\"timezone\\\":\\\"UTC\\\"}\"}}]}}]}\n" +
+                "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n" +
+                "data: [DONE]\n";
+
+            var handler = new StubHandler(sse);
+            using var http = new HttpClient(handler);
+            var engine = new OnlineInferenceEngine(api, http);
+            var request = new ChatRequest
+            {
+                Question = "北京天气和当前 UTC 时间",
+                History = Array.Empty<ChatMessage>(),
+                Context = Array.Empty<SearchResult>(),
+                Tools = new[]
+                {
+                    new ToolDefinition
+                    {
+                        Name = "weather",
+                        Description = "查天气",
+                        ParametersJson = "{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]}"
+                    }
+                },
+                ToolChoice = "auto"
+            };
+
+            var events = new List<InferenceEvent>();
+            await foreach (var ev in engine.GenerateEventsAsync(request, CancellationToken.None))
+                events.Add(ev);
+
+            Assert.Equal("查一下",
+                string.Concat(events.OfType<InferenceTextDelta>().Select(e => e.Text)));
+            var calls = events.OfType<InferenceToolCall>().Select(e => e.Call).ToList();
+            Assert.Equal(2, calls.Count);
+            Assert.Equal("call_abc", calls[0].Id);
+            Assert.Equal("weather", calls[0].Name);
+            Assert.Equal("{\"city\":\"北京\"}", calls[0].ArgumentsJson);
+            Assert.Equal("call_def", calls[1].Id);
+            Assert.Equal("time", calls[1].Name);
+            Assert.Equal("{\"timezone\":\"UTC\"}", calls[1].ArgumentsJson);
+
+            using var doc = System.Text.Json.JsonDocument.Parse(handler.CapturedBody!);
+            var root = doc.RootElement;
+            Assert.Equal("auto", root.GetProperty("tool_choice").GetString());
+            var tool = root.GetProperty("tools")[0];
+            Assert.Equal("function", tool.GetProperty("type").GetString());
+            Assert.Equal("weather", tool.GetProperty("function").GetProperty("name").GetString());
+            Assert.Equal("查天气", tool.GetProperty("function").GetProperty("description").GetString());
+            var parameters = tool.GetProperty("function").GetProperty("parameters");
+            Assert.Equal("object", parameters.GetProperty("type").GetString());
+            Assert.Equal("string", parameters.GetProperty("properties").GetProperty("city").GetProperty("type").GetString());
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task GenerateEventsAsync_ShouldSerializeToolHistoryAndSkipEmptyQuestion()
+    {
+        var (api, dir) = CreateApiWithDefaultConfig();
+        try
+        {
+            await api.SaveAsync(new ProviderConfig
+            {
+                ProviderType = "OpenAI", DisplayName = "Test",
+                BaseUrl = "https://api.test.com/v1", DefaultModel = "m", IsDefault = true
+            }, null, CancellationToken.None);
+
+            var handler = new StubHandler(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"完成\"}}]}\n" +
+                "data: [DONE]\n");
+            using var http = new HttpClient(handler);
+            var engine = new OnlineInferenceEngine(api, http);
+            var request = new ChatRequest
+            {
+                Question = "",
+                History = new[]
+                {
+                    new ChatMessage { Role = MessageRole.User, Content = "北京天气？" },
+                    new ChatMessage
+                    {
+                        Role = MessageRole.Assistant,
+                        Content = "",
+                        ToolCalls = new[]
+                        {
+                            new ToolInvocation { Id = "call_1", Name = "weather", ArgumentsJson = "{\"city\":\"北京\"}" }
+                        }
+                    },
+                    new ChatMessage
+                    {
+                        Role = MessageRole.Tool,
+                        Content = "晴 26°C",
+                        ToolCallId = "call_1",
+                        ToolName = "weather"
+                    }
+                },
+                Context = Array.Empty<SearchResult>()
+            };
+
+            var text = "";
+            await foreach (var ev in engine.GenerateEventsAsync(request, CancellationToken.None))
+                if (ev is InferenceTextDelta delta) text += delta.Text;
+
+            Assert.Equal("完成", text);
+            using var doc = System.Text.Json.JsonDocument.Parse(handler.CapturedBody!);
+            Assert.False(doc.RootElement.TryGetProperty("tools", out _));
+            var messages = doc.RootElement.GetProperty("messages").EnumerateArray().ToArray();
+            Assert.Equal(3, messages.Length);
+            Assert.Equal("user", messages[0].GetProperty("role").GetString());
+
+            var assistant = messages[1];
+            Assert.Equal("assistant", assistant.GetProperty("role").GetString());
+            var call = assistant.GetProperty("tool_calls")[0];
+            Assert.Equal("call_1", call.GetProperty("id").GetString());
+            Assert.Equal("function", call.GetProperty("type").GetString());
+            Assert.Equal("weather", call.GetProperty("function").GetProperty("name").GetString());
+            Assert.Equal("{\"city\":\"北京\"}", call.GetProperty("function").GetProperty("arguments").GetString());
+
+            Assert.Equal("tool", messages[2].GetProperty("role").GetString());
+            Assert.Equal("call_1", messages[2].GetProperty("tool_call_id").GetString());
+            Assert.Equal("晴 26°C", messages[2].GetProperty("content").GetString());
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }

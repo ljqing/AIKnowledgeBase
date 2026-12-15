@@ -46,11 +46,22 @@ public sealed class ResilientInferenceEngine : IInferenceEngine
         ChatRequest request,
         [EnumeratorCancellation] CancellationToken ct)
     {
+        await foreach (var ev in GenerateEventsAsync(request, ct).ConfigureAwait(false))
+        {
+            if (ev is InferenceTextDelta delta)
+                yield return delta.Text;
+        }
+    }
+
+    public async IAsyncEnumerable<InferenceEvent> GenerateEventsAsync(
+        ChatRequest request,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
         var yielded = false;
         Exception? primaryError = null;
 
         // try 只带 finally（C# 允许在其中 yield return），内层 try/catch 只包住 MoveNextAsync。
-        var enumerator = _primary.GenerateAsync(request, ct).GetAsyncEnumerator(ct);
+        var enumerator = _primary.GenerateEventsAsync(request, ct).GetAsyncEnumerator(ct);
         try
         {
             while (true)
@@ -76,7 +87,7 @@ public sealed class ResilientInferenceEngine : IInferenceEngine
             await enumerator.DisposeAsync().ConfigureAwait(false);
         }
 
-        // 主引擎正常产出过 token：直接结束（中途异常已向上冒泡，不重发避免重复文本）
+        // 主引擎正常产出过事件：直接结束（中途异常已向上冒泡，不重发避免重复输出）
         if (primaryError is null && yielded) yield break;
 
         // 无备用引擎：把原始异常原样抛出，由编排器转成用户可见的错误提示
@@ -94,7 +105,7 @@ public sealed class ResilientInferenceEngine : IInferenceEngine
             EngineName(_primary.Kind), EngineName(_fallback.Kind)), primaryError);
         _onFallback?.Invoke(_fallback.Kind, reason);
 
-        var fb = _fallback.GenerateAsync(request, ct).GetAsyncEnumerator(ct);
+        var fb = _fallback.GenerateEventsAsync(request, ct).GetAsyncEnumerator(ct);
         try
         {
             while (await fb.MoveNextAsync().ConfigureAwait(false))

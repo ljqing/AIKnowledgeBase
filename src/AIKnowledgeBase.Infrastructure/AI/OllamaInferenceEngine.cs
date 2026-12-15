@@ -30,18 +30,29 @@ public sealed class OllamaInferenceEngine : IInferenceEngine
         ChatRequest request,
         [EnumeratorCancellation] CancellationToken ct)
     {
+        await foreach (var ev in GenerateEventsAsync(request, ct).ConfigureAwait(false))
+        {
+            if (ev is InferenceTextDelta delta)
+                yield return delta.Text;
+        }
+    }
+
+    public async IAsyncEnumerable<InferenceEvent> GenerateEventsAsync(
+        ChatRequest request,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
         if (string.IsNullOrWhiteSpace(_modelTag))
             throw new InvalidOperationException(Texts.Get("ollamainference.0208"));
 
         _log.Debug("Inference", Texts.Format("log.inference.local", _modelTag));
         var system = BuildSystemPrompt(request);
-        var messages = new List<ChatMessage>(request.History)
-        {
-            new() { Role = MessageRole.User, Content = request.Question }
-        };
+        var messages = new List<ChatMessage>(request.History);
+        if (!string.IsNullOrEmpty(request.Question))
+            messages.Add(new ChatMessage { Role = MessageRole.User, Content = request.Question });
 
-        await foreach (var token in _client.ChatAsync(_modelTag, messages, ct, system).ConfigureAwait(false))
-            yield return token;
+        await foreach (var ev in _client.ChatEventsAsync(_modelTag, messages, ct, system, request.Tools)
+                           .ConfigureAwait(false))
+            yield return ev;
     }
 
     /// <summary>系统提示 + 检索片段，作为 Ollama system role 发送。</summary>

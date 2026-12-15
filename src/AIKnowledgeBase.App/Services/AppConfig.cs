@@ -69,12 +69,22 @@ public sealed class AppConfig
     public bool ToolIpLookupEnabled { get; set; } = true;
     /// <summary>是否向 Agent 开放天气查询工具。</summary>
     public bool ToolWeatherEnabled { get; set; } = true;
+    /// <summary>是否启用模型原生 Function Calling（关闭后回退到提示词文本协议）。</summary>
+    public bool ToolFunctionCallingEnabled { get; init; } = true;
 
-    // ---- 本地向量数据库（sqlite-vec） ----
+    // ---- 向量数据库（Milvus） ----
+    /// <summary>Milvus gRPC 端点，如 http://localhost:19530。</summary>
+    public string VectorStoreEndpoint { get; init; } = "http://localhost:19530";
+    /// <summary>Milvus 访问令牌；自建鉴权时为 user:password，Zilliz Cloud 为 API Key。</summary>
+    public string VectorStoreToken { get; init; } = "";
+    /// <summary>Milvus 数据库名。</summary>
+    public string VectorStoreDatabase { get; init; } = "default";
+    /// <summary>分块向量集合名。</summary>
+    public string VectorStoreCollection { get; init; } = "aikb_chunk_vectors";
+    /// <summary>Milvus 单次请求超时秒数。</summary>
+    public int VectorStoreTimeoutSeconds { get; init; } = 5;
     /// <summary>向量维度；0 表示从第一条向量自动推断。</summary>
     public int VectorDimensions { get; init; }
-    /// <summary>sqlite-vec 扩展路径；为空则按当前 RID 自动定位。</summary>
-    public string VectorExtensionPath { get; init; } = "";
 
     // ---- 日志系统 ----
     /// <summary>最低记录级别，设置页可运行时调整。</summary>
@@ -105,6 +115,9 @@ public sealed class AppConfig
 
         Directory.CreateDirectory(dataDir);
         Directory.CreateDirectory(modelsDir);
+
+        var envMilvusEndpoint = Environment.GetEnvironmentVariable("AIKB_MILVUS_ENDPOINT");
+        var envMilvusToken = Environment.GetEnvironmentVariable("AIKB_MILVUS_TOKEN");
 
         return new AppConfig
         {
@@ -143,8 +156,17 @@ public sealed class AppConfig
             ToolSearchMaxResults = int.TryParse(config["tools:maxResults"], out var mr) ? mr : 5,
             ToolIpLookupEnabled = !string.Equals(config["tools:ipLookup"], "false", StringComparison.OrdinalIgnoreCase),
             ToolWeatherEnabled = !string.Equals(config["tools:weather"], "false", StringComparison.OrdinalIgnoreCase),
+            ToolFunctionCallingEnabled = !string.Equals(config["tools:functionCalling"], "false", StringComparison.OrdinalIgnoreCase),
+            VectorStoreEndpoint = !string.IsNullOrWhiteSpace(envMilvusEndpoint)
+                ? envMilvusEndpoint
+                : config["vectorStore:endpoint"] ?? "http://localhost:19530",
+            VectorStoreToken = !string.IsNullOrWhiteSpace(envMilvusToken)
+                ? envMilvusToken
+                : config["vectorStore:token"] ?? "",
+            VectorStoreDatabase = config["vectorStore:database"] ?? "default",
+            VectorStoreCollection = config["vectorStore:collection"] ?? "aikb_chunk_vectors",
+            VectorStoreTimeoutSeconds = int.TryParse(config["vectorStore:timeoutSeconds"], out var vst) && vst > 0 ? vst : 5,
             VectorDimensions = int.TryParse(config["vectorStore:dimensions"], out var vd) ? vd : 0,
-            VectorExtensionPath = config["vectorStore:extensionPath"] ?? "",
             LogMinimumLevel = Enum.TryParse<AppLogLevel>(config["logging:minimumLevel"], true, out var lv)
                 ? lv : AppLogLevel.Info,
             LogDirectory = config["logging:directory"] ?? "",

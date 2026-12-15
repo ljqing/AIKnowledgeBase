@@ -121,7 +121,8 @@ public sealed class OllamaClient
     }
 
     /// <summary>
-    /// POST /api/chat — 流式对话。Ollama 返回 NDJSON，每帧 message.content 增量，done=true 结束。
+    /// POST /api/chat — 流式对话（仅文本增量）。Ollama 返回 NDJSON，
+    /// 保留给只需要文本输出的调用方；带原生工具调用请使用 <see cref="ChatEventsAsync"/>。
     /// </summary>
     public async IAsyncEnumerable<string> ChatAsync(
         string modelTag,
@@ -129,14 +130,52 @@ public sealed class OllamaClient
         [EnumeratorCancellation] CancellationToken ct,
         string? systemPrompt = null)
     {
+        await foreach (var ev in ChatEventsAsync(modelTag, messages, ct, systemPrompt,
+            Array.Empty<ToolDefinition>()).ConfigureAwait(false))
+        {
+            if (ev is InferenceTextDelta delta)
+                yield return delta.Text;
+        }
+    }
+
+    /// <summary>
+    /// POST /api/chat — 支持原生工具定义的流式对话。每帧 message.content 为文本增量，
+    /// message.tool_calls 为完整工具调用（arguments 在 Ollama 协议里是 JSON 对象）。
+    /// </summary>
+    public async IAsyncEnumerable<InferenceEvent> ChatEventsAsync(
+        string modelTag,
+        IReadOnlyList<ChatMessage> messages,
+        [EnumeratorCancellation] CancellationToken ct,
+        string? systemPrompt = null,
+        IReadOnlyList<ToolDefinition>? tools = null)
+    {
         var payloadMessages = new List<object>();
         if (!string.IsNullOrWhiteSpace(systemPrompt))
             payloadMessages.Add(new { role = "system", content = systemPrompt });
         foreach (var m in messages)
-            payloadMessages.Add(new { role = m.Role == MessageRole.User ? "user" : "assistant", content = m.Content });
+            payloadMessages.Add(BuildPayloadMessage(m));
 
-        var payload = JsonSerializer.Serialize(
-            new { model = modelTag, messages = payloadMessages, stream = true },
+        var payloadDict = new Dictionary<string, object?>
+        {
+            ["model"] = modelTag,
+            ["messages"] = payloadMessages,
+            ["stream"] = true
+        };
+        if (tools is { Count: > 0 })
+        {
+            payloadDict["tools"] = tools.Select(t => new Dictionary<string, object?>
+            {
+                ["type"] = "function",
+                ["function"] = new Dictionary<string, object?>
+                {
+                    ["name"] = t.Name,
+                    ["description"] = t.Description,
+                    ["parameters"] = FunctionToolJson.ParseSchema(t.ParametersJson)
+                }
+            }).ToList();
+        }
+
+        var payload = JsonSerializer.Serialize(payloadDict,
             new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
 
         using var content = new StringContent(payload, Encoding.UTF8, "application/json");
@@ -150,6 +189,7 @@ public sealed class OllamaClient
 
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
         using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        var callCounter = 0;
 
         while (!ct.IsCancellationRequested)
         {
@@ -163,13 +203,25 @@ public sealed class OllamaClient
             if (root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.String)
                 throw new InvalidOperationException(Texts.Format("ollama.0206", error.GetString()));
 
-            if (root.TryGetProperty("message", out var message) &&
-                message.TryGetProperty("content", out var c) &&
-                c.ValueKind == JsonValueKind.String)
+            if (root.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.Object)
             {
-                var token = c.GetString();
-                if (!string.IsNullOrEmpty(token))
-                    yield return token;
+                if (message.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String)
+                {
+                    var token = c.GetString();
+                    if (!string.IsNullOrEmpty(token))
+                        yield return new InferenceTextDelta(token);
+                }
+
+                if (message.TryGetProperty("tool_calls", out var toolCalls) &&
+                    toolCalls.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var call in toolCalls.EnumerateArray())
+                    {
+                        var invocation = ParseToolCall(call, ref callCounter);
+                        if (invocation is not null)
+                            yield return new InferenceToolCall(invocation);
+                    }
+                }
             }
 
             if (root.TryGetProperty("done", out var done) && done.ValueKind == JsonValueKind.True)
@@ -177,6 +229,74 @@ public sealed class OllamaClient
         }
 
         ct.ThrowIfCancellationRequested();
+    }
+
+    private static object BuildPayloadMessage(ChatMessage m)
+    {
+        if (m.Role == MessageRole.Tool)
+        {
+            var toolMessage = new Dictionary<string, object?>
+            {
+                ["role"] = "tool",
+                ["content"] = m.Content
+            };
+            if (!string.IsNullOrWhiteSpace(m.ToolName))
+                toolMessage["tool_name"] = m.ToolName;
+            return toolMessage;
+        }
+
+        if (m.Role == MessageRole.Assistant && m.ToolCalls.Count > 0)
+        {
+            return new Dictionary<string, object?>
+            {
+                ["role"] = "assistant",
+                ["content"] = m.Content ?? "",
+                ["tool_calls"] = m.ToolCalls.Select(c => new Dictionary<string, object?>
+                {
+                    ["function"] = new Dictionary<string, object?>
+                    {
+                        ["name"] = c.Name,
+                        ["arguments"] = FunctionToolJson.ParseArgumentsObject(c.ArgumentsJson)
+                    }
+                }).ToList()
+            };
+        }
+
+        return new Dictionary<string, object?>
+        {
+            ["role"] = m.Role == MessageRole.User ? "user" : "assistant",
+            ["content"] = m.Content
+        };
+    }
+
+    private static ToolInvocation? ParseToolCall(JsonElement call, ref int callCounter)
+    {
+        if (call.ValueKind != JsonValueKind.Object ||
+            !call.TryGetProperty("function", out var fn) ||
+            fn.ValueKind != JsonValueKind.Object)
+            return null;
+
+        var name = fn.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String
+            ? n.GetString()?.Trim() ?? ""
+            : "";
+        if (name.Length == 0) return null;
+
+        var arguments = "{}";
+        if (fn.TryGetProperty("arguments", out var args))
+        {
+            if (args.ValueKind == JsonValueKind.Object)
+                arguments = args.GetRawText();
+            else if (args.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(args.GetString()))
+                arguments = args.GetString()!;
+        }
+
+        var id = call.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String
+            ? idEl.GetString()?.Trim() ?? ""
+            : "";
+        if (id.Length == 0) id = $"call_{callCounter}";
+        callCounter++;
+
+        return new ToolInvocation { Id = id, Name = name, ArgumentsJson = arguments };
     }
 
     /// <summary>DELETE /api/delete — 删除本地模型。</summary>

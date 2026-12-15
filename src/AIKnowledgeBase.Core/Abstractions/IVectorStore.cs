@@ -2,7 +2,7 @@ namespace AIKnowledgeBase.Core.Abstractions;
 
 using AIKnowledgeBase.Core.Models;
 
-/// <summary>向量索引存取。默认实现基于 SQLite + sqlite-vec，接口预留替换空间。</summary>
+/// <summary>向量索引存取。默认实现基于 Milvus（Milvus C# SDK / gRPC）。</summary>
 public interface IVectorStore
 {
     Task UpsertAsync(

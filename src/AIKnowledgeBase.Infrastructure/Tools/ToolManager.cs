@@ -45,6 +45,12 @@ public sealed class ToolManager : IToolManager
             : Texts.Get("tool.0319");
     }
 
+    public IReadOnlyList<ToolDefinition> GetDefinitions(AgentRequest request, bool direct)
+        => _tools.Values
+            .Where(t => t.IsEnabled(request))
+            .Select(t => t.GetDefinition(direct))
+            .ToList();
+
     public async Task<ToolExecutionResult> ExecuteAsync(
         AgentAction action, AgentRequest request, CancellationToken ct)
     {

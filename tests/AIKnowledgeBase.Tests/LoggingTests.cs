@@ -200,7 +200,7 @@ public class LoggingTests
         foreach (var key in new[]
                  {
                      "log.started", "log.exit", "log.unhandled", "log.tool.failed",
-                     "log.index.done", "log.retrieval.embeddingFallback", "log.db.vecFallback",
+                     "log.index.done", "log.retrieval.embeddingFallback", "log.milvus.connected",
                      "log.chat.sendFailed", "xaml.0079", "xaml.0084", "settings.0144"
                  })
             Assert.True(Texts.Contains(key), key);

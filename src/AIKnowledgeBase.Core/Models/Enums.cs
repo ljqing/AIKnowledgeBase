@@ -41,5 +41,6 @@ public enum DownloadStatus
 public enum MessageRole
 {
     User,
-    Assistant
+    Assistant,
+    Tool
 }

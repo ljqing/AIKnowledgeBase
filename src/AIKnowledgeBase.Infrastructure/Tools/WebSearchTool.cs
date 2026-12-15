@@ -22,6 +22,18 @@ public sealed class WebSearchTool : IAsyncDisposable, IAgentTool
         Texts.Get("websearch.0354") +
         Texts.Get("websearch.0355");
 
+    public ToolDefinition GetDefinition(bool direct) => new()
+    {
+        Name = Name,
+        Description = Texts.Get("tooldesc.websearch"),
+        ParametersJson = """
+            {"type":"object","properties":{"query":{"type":"string","description":"Web search keywords or question"}},"required":["query"]}
+            """
+    };
+
+    public string NormalizeArguments(string argumentsJson)
+        => ToolArguments.ExtractText(argumentsJson, "query", "q", "question", "keyword", "keywords", "input");
+
     public bool IsEnabled(AgentRequest request) => request.UseWebSearch;
 
     public string StatusText(string input) => Texts.Format("websearch.0356", input);

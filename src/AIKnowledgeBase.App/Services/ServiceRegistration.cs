@@ -26,8 +26,7 @@ public static class ServiceRegistration
 
         services.AddSingleton(log);
         services.AddSingleton(config);
-        services.AddSingleton<AppDbContext>(_ =>
-            new AppDbContext(config.DatabasePath, config.VectorExtensionPath, log));
+        services.AddSingleton<AppDbContext>(_ => new AppDbContext(config.DatabasePath, log));
         services.AddSingleton<IChatStore, SqliteChatStore>();
 
         // 下载器链路：共享一个 OllamaClient（含 BaseAddress），其余按职责拆分
@@ -68,9 +67,19 @@ public static class ServiceRegistration
             sp.GetService<IOcrService>(), log));
         services.AddSingleton<ITextChunker, TextChunker>();
         services.AddSingleton<IDocumentStore, SqliteDocumentStore>();
-        // 本地向量数据库：sqlite-vec vec0 索引，扩展缺失时自动降级纯托管扫描
-        services.AddSingleton<IVectorStore>(sp => new SqliteVecVectorStore(
-            sp.GetRequiredService<AppDbContext>(), config.VectorDimensions));
+        // 向量数据库：Milvus（C# SDK / gRPC），SQLite 仅保留原始向量备份用于迁移与回填
+        services.AddSingleton<IVectorStore>(sp => new MilvusVectorStore(
+            sp.GetRequiredService<AppDbContext>(),
+            new MilvusOptions
+            {
+                Endpoint = config.VectorStoreEndpoint,
+                Token = config.VectorStoreToken,
+                Database = config.VectorStoreDatabase,
+                Collection = config.VectorStoreCollection,
+                Dimensions = config.VectorDimensions,
+                TimeoutSeconds = config.VectorStoreTimeoutSeconds
+            },
+            log));
         // Embedding：默认 Auto —— 按 fallbackOrder 依次探测（本地 Ollama → 内置 ONNX → 在线接口），
         // 第一个真正出向量的作为来源；运行期失效自动切下一级。
         // 显式写 Onnx / Local / Online 时只保留该来源，不做降级（便于排障时锁定单一来源）。

@@ -161,4 +161,142 @@ public class ResilientInferenceEngineTests
 
         Assert.False(engine.DidFallBack);
     }
+
+    // ---- 原生事件流（Function Calling） ----
+
+    private static async IAsyncEnumerable<InferenceEvent> TextEvents(params string[] chunks)
+    {
+        foreach (var chunk in chunks)
+        {
+            await Task.Yield();
+            yield return new InferenceTextDelta(chunk);
+        }
+    }
+
+    private static async IAsyncEnumerable<InferenceEvent> ToolEvents()
+    {
+        await Task.Yield();
+        yield return new InferenceTextDelta("查一下");
+        yield return new InferenceToolCall(new ToolInvocation
+        {
+            Id = "call_1", Name = "time", ArgumentsJson = "{}"
+        });
+    }
+
+    private static async IAsyncEnumerable<InferenceEvent> FallbackToolEvents()
+    {
+        await Task.Yield();
+        yield return new InferenceTextDelta("备用");
+        yield return new InferenceToolCall(new ToolInvocation
+        {
+            Id = "call_2", Name = "weather", ArgumentsJson = "{\"city\":\"北京\"}"
+        });
+    }
+
+    private static async IAsyncEnumerable<InferenceEvent> ToolThenFailEvents()
+    {
+        await Task.Yield();
+        yield return new InferenceToolCall(new ToolInvocation
+        {
+            Id = "call_1", Name = "time", ArgumentsJson = "{}"
+        });
+        throw new HttpRequestException("流中断");
+    }
+
+    private static async IAsyncEnumerable<InferenceEvent> FailEvents(string message)
+    {
+        await Task.Yield();
+        throw new HttpRequestException(message);
+#pragma warning disable CS0162 // 仅为满足 async-iterator 必须含 yield 的语法要求
+        yield break;
+#pragma warning restore CS0162
+    }
+
+    private sealed class EventScriptedEngine : IInferenceEngine
+    {
+        private readonly Func<ChatRequest, CancellationToken, IAsyncEnumerable<InferenceEvent>> _script;
+
+        public EventScriptedEngine(EngineKind kind,
+            Func<ChatRequest, CancellationToken, IAsyncEnumerable<InferenceEvent>> script)
+        {
+            Kind = kind;
+            _script = script;
+        }
+
+        public EngineKind Kind { get; }
+
+        public async IAsyncEnumerable<string> GenerateAsync(ChatRequest request,
+            [EnumeratorCancellation] CancellationToken ct)
+        {
+            await foreach (var ev in GenerateEventsAsync(request, ct))
+                if (ev is InferenceTextDelta delta)
+                    yield return delta.Text;
+        }
+
+        public IAsyncEnumerable<InferenceEvent> GenerateEventsAsync(ChatRequest request, CancellationToken ct)
+            => _script(request, ct);
+    }
+
+    [Fact]
+    public async Task GenerateEvents_PrimaryFailsBeforeEvent_FallsBackWithToolCalls()
+    {
+        var primary = new EventScriptedEngine(EngineKind.Local, (_, _) => FailEvents("连接被拒绝"));
+        var fallback = new EventScriptedEngine(EngineKind.Online, (_, _) => FallbackToolEvents());
+        EngineKind? notified = null;
+        var engine = new ResilientInferenceEngine(primary, fallback, (kind, _) => notified = kind);
+        var events = new List<InferenceEvent>();
+
+        await foreach (var ev in engine.GenerateEventsAsync(Request, CancellationToken.None))
+            events.Add(ev);
+
+        Assert.Equal("备用",
+            string.Concat(events.OfType<InferenceTextDelta>().Select(e => e.Text)));
+        var call = Assert.Single(events.OfType<InferenceToolCall>()).Call;
+        Assert.Equal("weather", call.Name);
+        Assert.Equal("{\"city\":\"北京\"}", call.ArgumentsJson);
+        Assert.True(engine.DidFallBack);
+        Assert.Equal(EngineKind.Online, engine.FallbackKind);
+        Assert.Equal(EngineKind.Online, notified);
+        Assert.Contains("连接被拒绝", engine.FallbackReason);
+    }
+
+    [Fact]
+    public async Task GenerateEvents_PrimarySucceeds_PassesThroughToolCallsAndGenerateAsyncFiltersText()
+    {
+        var primary = new EventScriptedEngine(EngineKind.Local, (_, _) => ToolEvents());
+        var fallback = new EventScriptedEngine(EngineKind.Online, (_, _) => TextEvents("备用"));
+        var engine = new ResilientInferenceEngine(primary, fallback);
+        var events = new List<InferenceEvent>();
+
+        await foreach (var ev in engine.GenerateEventsAsync(Request, CancellationToken.None))
+            events.Add(ev);
+
+        Assert.Equal("查一下",
+            string.Concat(events.OfType<InferenceTextDelta>().Select(e => e.Text)));
+        Assert.Equal("time", Assert.Single(events.OfType<InferenceToolCall>()).Call.Name);
+        Assert.False(engine.DidFallBack);
+
+        var text = await CollectAsync(engine.GenerateAsync(Request, CancellationToken.None));
+        Assert.Equal("查一下", text);
+        Assert.False(engine.DidFallBack);
+    }
+
+    [Fact]
+    public async Task GenerateEvents_MidStreamFailureAfterToolCall_DoesNotFallback()
+    {
+        var primary = new EventScriptedEngine(EngineKind.Local, (_, _) => ToolThenFailEvents());
+        var fallback = new EventScriptedEngine(EngineKind.Online, (_, _) => TextEvents("备用"));
+        var engine = new ResilientInferenceEngine(primary, fallback);
+        var received = new List<InferenceEvent>();
+
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(async () =>
+        {
+            await foreach (var ev in engine.GenerateEventsAsync(Request, CancellationToken.None))
+                received.Add(ev);
+        });
+
+        Assert.Equal("流中断", ex.Message);
+        Assert.Single(received.OfType<InferenceToolCall>());
+        Assert.False(engine.DidFallBack);
+    }
 }

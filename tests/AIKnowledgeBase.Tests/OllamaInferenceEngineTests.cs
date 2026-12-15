@@ -127,4 +127,101 @@ public class OllamaInferenceEngineTests
         });
         Assert.Contains("500", ex.Message);
     }
+
+    [Fact]
+    public async Task GenerateEventsAsync_ShouldSendToolsAndParseToolCalls()
+    {
+        var ndjson =
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"查一下\"},\"done\":false}\n" +
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"weather\",\"arguments\":{\"city\":\"北京\"}}}]},\"done\":true}\n";
+        var handler = new StubHandler(ndjson);
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:11434/") };
+        var engine = new OllamaInferenceEngine(new OllamaClient(http), "qwen2.5:7b");
+        var request = new ChatRequest
+        {
+            Question = "北京天气",
+            History = Array.Empty<ChatMessage>(),
+            Context = Array.Empty<SearchResult>(),
+            Tools = new[]
+            {
+                new ToolDefinition
+                {
+                    Name = "weather",
+                    Description = "查天气",
+                    ParametersJson = "{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]}"
+                }
+            }
+        };
+
+        var events = new List<InferenceEvent>();
+        await foreach (var ev in engine.GenerateEventsAsync(request, CancellationToken.None))
+            events.Add(ev);
+
+        Assert.Equal("查一下",
+            string.Concat(events.OfType<InferenceTextDelta>().Select(e => e.Text)));
+        var call = Assert.Single(events.OfType<InferenceToolCall>()).Call;
+        Assert.Equal("weather", call.Name);
+        Assert.Equal("{\"city\":\"北京\"}", call.ArgumentsJson);
+        Assert.False(string.IsNullOrWhiteSpace(call.Id));
+
+        using var body = JsonDocument.Parse(handler.CapturedBody!);
+        var tool = body.RootElement.GetProperty("tools")[0];
+        Assert.Equal("function", tool.GetProperty("type").GetString());
+        Assert.Equal("weather", tool.GetProperty("function").GetProperty("name").GetString());
+        Assert.Equal("object",
+            tool.GetProperty("function").GetProperty("parameters").GetProperty("type").GetString());
+    }
+
+    [Fact]
+    public async Task GenerateEventsAsync_ShouldSerializeToolHistoryForOllama()
+    {
+        var handler = new StubHandler(
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"晴朗\"},\"done\":true}\n");
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:11434/") };
+        var engine = new OllamaInferenceEngine(new OllamaClient(http), "qwen2.5:7b");
+        var request = new ChatRequest
+        {
+            Question = "",
+            History = new[]
+            {
+                new ChatMessage { Role = MessageRole.User, Content = "北京天气？" },
+                new ChatMessage
+                {
+                    Role = MessageRole.Assistant,
+                    Content = "",
+                    ToolCalls = new[]
+                    {
+                        new ToolInvocation { Id = "call_1", Name = "weather", ArgumentsJson = "{\"city\":\"北京\"}" }
+                    }
+                },
+                new ChatMessage
+                {
+                    Role = MessageRole.Tool,
+                    Content = "晴 26°C",
+                    ToolCallId = "call_1",
+                    ToolName = "weather"
+                }
+            },
+            Context = Array.Empty<SearchResult>()
+        };
+
+        var text = "";
+        await foreach (var ev in engine.GenerateEventsAsync(request, CancellationToken.None))
+            if (ev is InferenceTextDelta delta) text += delta.Text;
+
+        Assert.Equal("晴朗", text);
+        using var body = JsonDocument.Parse(handler.CapturedBody!);
+        var messages = body.RootElement.GetProperty("messages").EnumerateArray().ToArray();
+        Assert.Equal(3, messages.Length);
+        var assistant = messages[1];
+        Assert.Equal("assistant", assistant.GetProperty("role").GetString());
+        var fn = assistant.GetProperty("tool_calls")[0].GetProperty("function");
+        Assert.Equal("weather", fn.GetProperty("name").GetString());
+        Assert.Equal(JsonValueKind.Object, fn.GetProperty("arguments").ValueKind);
+        Assert.Equal("北京", fn.GetProperty("arguments").GetProperty("city").GetString());
+
+        Assert.Equal("tool", messages[2].GetProperty("role").GetString());
+        Assert.Equal("weather", messages[2].GetProperty("tool_name").GetString());
+        Assert.Equal("晴 26°C", messages[2].GetProperty("content").GetString());
+    }
 }

@@ -6,13 +6,14 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using AIKnowledgeBase.Core.Abstractions;
 using AIKnowledgeBase.Core.Models;
 using AIKnowledgeBase.Core;
 
 /// <summary>
 /// 在线推理引擎：读取设置页保存的默认 Provider 配置，走 OpenAI 兼容的
-/// POST {BaseUrl}/chat/completions（stream=true），逐 token 流式返回。
+/// POST {BaseUrl}/chat/completions（stream=true），支持文本增量与原生工具调用增量。
 /// </summary>
 public sealed class OnlineInferenceEngine : IInferenceEngine
 {
@@ -34,6 +35,17 @@ public sealed class OnlineInferenceEngine : IInferenceEngine
         ChatRequest request,
         [EnumeratorCancellation] CancellationToken ct)
     {
+        await foreach (var ev in GenerateEventsAsync(request, ct).ConfigureAwait(false))
+        {
+            if (ev is InferenceTextDelta delta)
+                yield return delta.Text;
+        }
+    }
+
+    public async IAsyncEnumerable<InferenceEvent> GenerateEventsAsync(
+        ChatRequest request,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
         var (config, apiKey) = await _api.LoadDefaultAsync(ct);
         if (config is null || string.IsNullOrWhiteSpace(config.BaseUrl))
             throw new InvalidOperationException(Texts.Get("onlineinference.0221"));
@@ -42,12 +54,7 @@ public sealed class OnlineInferenceEngine : IInferenceEngine
 
         _log.Info("Inference", Texts.Format("log.inference.start", config.DefaultModel));
         var messages = BuildMessages(request);
-        var payload = JsonSerializer.Serialize(new
-        {
-            model = config.DefaultModel,
-            messages,
-            stream = true
-        }, new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        var payload = BuildPayload(config.DefaultModel, messages, request);
 
         using var req = new HttpRequestMessage(HttpMethod.Post, TrimEnd(config.BaseUrl) + "/chat/completions")
         {
@@ -67,6 +74,7 @@ public sealed class OnlineInferenceEngine : IInferenceEngine
 
         await using var stream = await resp.Content.ReadAsStreamAsync(ct);
         using var reader = new StreamReader(stream, Encoding.UTF8);
+        var toolCalls = new SortedDictionary<int, ToolCallBuilder>();
 
         while (!ct.IsCancellationRequested)
         {
@@ -75,21 +83,37 @@ public sealed class OnlineInferenceEngine : IInferenceEngine
             if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
 
             var data = line[5..].Trim();
-            if (data.Length == 0 || data == "[DONE]") break;
+            if (data.Length == 0) continue;
+            if (data == "[DONE]") break;
 
             string? token = null;
             try
             {
                 using var doc = JsonDocument.Parse(data);
-                var choices = doc.RootElement.GetProperty("choices");
+                if (!doc.RootElement.TryGetProperty("choices", out var choices) ||
+                    choices.ValueKind != JsonValueKind.Array)
+                    continue;
                 var first = choices.EnumerateArray().FirstOrDefault();
-                if (first.ValueKind == JsonValueKind.Object &&
-                    first.TryGetProperty("delta", out var delta) &&
-                    delta.ValueKind == JsonValueKind.Object &&
-                    delta.TryGetProperty("content", out var content) &&
+                if (first.ValueKind != JsonValueKind.Object ||
+                    !first.TryGetProperty("delta", out var delta) ||
+                    delta.ValueKind != JsonValueKind.Object)
+                    continue;
+
+                if (delta.TryGetProperty("content", out var content) &&
                     content.ValueKind == JsonValueKind.String)
                 {
                     token = content.GetString();
+                }
+
+                if (delta.TryGetProperty("tool_calls", out var calls) &&
+                    calls.ValueKind == JsonValueKind.Array)
+                {
+                    var position = 0;
+                    foreach (var call in calls.EnumerateArray())
+                    {
+                        AccumulateToolCall(toolCalls, call, position);
+                        position++;
+                    }
                 }
             }
             catch (JsonException)
@@ -98,11 +122,96 @@ public sealed class OnlineInferenceEngine : IInferenceEngine
             }
 
             if (!string.IsNullOrEmpty(token))
-                yield return token;
+                yield return new InferenceTextDelta(token);
+        }
+
+        foreach (var (index, builder) in toolCalls)
+        {
+            var name = builder.Name.ToString().Trim();
+            if (name.Length == 0) continue;
+            var id = builder.Id.ToString().Trim();
+            yield return new InferenceToolCall(new ToolInvocation
+            {
+                Id = id.Length == 0 ? $"call_{index}" : id,
+                Name = name,
+                ArgumentsJson = builder.Arguments.Length == 0 ? "{}" : builder.Arguments.ToString()
+            });
         }
     }
 
-    /// <summary>组装 OpenAI 消息：系统提示（含检索片段）+ 历史 + 当前问题。</summary>
+    private static void AccumulateToolCall(
+        SortedDictionary<int, ToolCallBuilder> calls, JsonElement call, int position)
+    {
+        if (call.ValueKind != JsonValueKind.Object) return;
+        var index = call.TryGetProperty("index", out var idx) && idx.TryGetInt32(out var i)
+            ? i
+            : position;
+        if (!calls.TryGetValue(index, out var builder))
+        {
+            builder = new ToolCallBuilder();
+            calls[index] = builder;
+        }
+
+        if (call.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String)
+        {
+            var value = id.GetString();
+            if (!string.IsNullOrEmpty(value) && builder.Id.Length == 0)
+                builder.Id.Append(value);
+        }
+
+        if (!call.TryGetProperty("function", out var fn) || fn.ValueKind != JsonValueKind.Object)
+            return;
+
+        if (fn.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String)
+            builder.Name.Append(name.GetString());
+        if (fn.TryGetProperty("arguments", out var args))
+        {
+            if (args.ValueKind == JsonValueKind.String)
+                builder.Arguments.Append(args.GetString());
+            else if (args.ValueKind == JsonValueKind.Object)
+                builder.Arguments.Append(args.GetRawText());
+        }
+    }
+
+    private sealed class ToolCallBuilder
+    {
+        public StringBuilder Id { get; } = new();
+        public StringBuilder Name { get; } = new();
+        public StringBuilder Arguments { get; } = new();
+    }
+
+    private static string BuildPayload(string model, object[] messages, ChatRequest request)
+    {
+        var payload = new Dictionary<string, object?>
+        {
+            ["model"] = model,
+            ["messages"] = messages,
+            ["stream"] = true
+        };
+
+        if (request.Tools.Count > 0)
+        {
+            payload["tools"] = request.Tools.Select(t => new Dictionary<string, object?>
+            {
+                ["type"] = "function",
+                ["function"] = new Dictionary<string, object?>
+                {
+                    ["name"] = t.Name,
+                    ["description"] = t.Description,
+                    ["parameters"] = FunctionToolJson.ParseSchema(t.ParametersJson)
+                }
+            }).ToList();
+            if (!string.IsNullOrWhiteSpace(request.ToolChoice))
+                payload["tool_choice"] = request.ToolChoice;
+        }
+
+        return JsonSerializer.Serialize(payload, new JsonSerializerOptions
+        {
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        });
+    }
+
+    /// <summary>组装 OpenAI 消息：系统提示（含检索片段）+ 历史（含工具调用与结果）+ 当前问题。</summary>
     private static object[] BuildMessages(ChatRequest request)
     {
         var system = new StringBuilder();
@@ -126,9 +235,43 @@ public sealed class OnlineInferenceEngine : IInferenceEngine
             list.Add(new { role = "system", content = system.ToString().TrimEnd() });
 
         foreach (var m in request.History)
-            list.Add(new { role = m.Role == MessageRole.User ? "user" : "assistant", content = m.Content });
+        {
+            if (m.Role == MessageRole.Tool)
+            {
+                list.Add(new Dictionary<string, object?>
+                {
+                    ["role"] = "tool",
+                    ["tool_call_id"] = m.ToolCallId ?? "",
+                    ["content"] = m.Content
+                });
+                continue;
+            }
 
-        list.Add(new { role = "user", content = request.Question });
+            if (m.Role == MessageRole.Assistant && m.ToolCalls.Count > 0)
+            {
+                list.Add(new Dictionary<string, object?>
+                {
+                    ["role"] = "assistant",
+                    ["content"] = string.IsNullOrEmpty(m.Content) ? null : m.Content,
+                    ["tool_calls"] = m.ToolCalls.Select(c => new Dictionary<string, object?>
+                    {
+                        ["id"] = c.Id,
+                        ["type"] = "function",
+                        ["function"] = new Dictionary<string, object?>
+                        {
+                            ["name"] = c.Name,
+                            ["arguments"] = string.IsNullOrWhiteSpace(c.ArgumentsJson) ? "{}" : c.ArgumentsJson
+                        }
+                    }).ToList()
+                });
+                continue;
+            }
+
+            list.Add(new { role = m.Role == MessageRole.User ? "user" : "assistant", content = m.Content });
+        }
+
+        if (!string.IsNullOrEmpty(request.Question))
+            list.Add(new { role = "user", content = request.Question });
         return list.ToArray();
     }
 

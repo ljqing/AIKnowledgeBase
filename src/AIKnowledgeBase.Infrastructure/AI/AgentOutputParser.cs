@@ -76,6 +76,19 @@ public static partial class AgentOutputParser
         return output;
     }
 
+    /// <summary>文本中是否包含任何显式轨迹标签（Thought / Action / Plan / Step / Answer 等）。</summary>
+    public static bool HasTraceLabels(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        foreach (var rawLine in text.Replace("\r\n", "\n").Split('\n'))
+        {
+            if (string.IsNullOrWhiteSpace(rawLine)) continue;
+            if (LabelRegex().IsMatch(rawLine) || StepHeadingRegex().IsMatch(rawLine))
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>解析一轮完整输出。</summary>
     public static AgentTurnOutput Parse(string text, int round)
     {

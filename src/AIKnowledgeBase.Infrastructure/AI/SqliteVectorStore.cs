@@ -7,9 +7,8 @@ using Microsoft.Data.Sqlite;
 using AIKnowledgeBase.Core;
 
 /// <summary>
-/// 纯托管向量存储：向量以 float BLOB 存入 Chunks.Vector 列，检索时在内存计算余弦相似度。
-/// 规避 sqlite-vec 原生扩展的跨平台部署问题；小规模知识库（万级 Chunk）性能可接受。
-/// 接口保持 IVectorStore 抽象，后续可替换为 sqlite-vec / 专用向量库而不影响上层。
+/// 本地原始向量存取（Chunks.Vector BLOB）与余弦相似度工具。
+/// 用于 Milvus 迁移导入、缺失向量回填与单元测试；向量检索主路径由 MilvusVectorStore 承担。
 /// </summary>
 public sealed class SqliteVectorStore : IVectorStore
 {

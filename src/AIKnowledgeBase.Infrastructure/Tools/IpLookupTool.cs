@@ -17,6 +17,18 @@ public class IpLookupTool : IAgentTool
 
     public string PromptLine(bool direct) => Texts.Get("iplookup.prompt");
 
+    public ToolDefinition GetDefinition(bool direct) => new()
+    {
+        Name = Name,
+        Description = Texts.Get("tooldesc.ip"),
+        ParametersJson = """
+            {"type":"object","properties":{"ip":{"type":"string","description":"IP address to look up; omit for this machine's public IP"}}}
+            """
+    };
+
+    public string NormalizeArguments(string argumentsJson)
+        => ToolArguments.ExtractText(argumentsJson, "ip", "query", "input");
+
     public bool IsEnabled(AgentRequest request) => request.UseIpLookup;
 
     public string StatusText(string input) => Texts.Get("iplookup.status");

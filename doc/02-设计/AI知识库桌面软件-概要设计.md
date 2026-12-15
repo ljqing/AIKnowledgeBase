@@ -60,7 +60,8 @@ graph TB
     end
 
     subgraph INFRA["基础设施层"]
-        D1[(SQLite + sqlite-vec<br/>本地元数据库 + 向量索引)]
+        D1[(SQLite<br/>本地元数据库)]
+        D8[(Milvus<br/>向量数据库)]
         D2[PDF/DOCX/MD 解析器]
         D3[Ollama 本地服务]
         D4[在线 Provider API<br/>OpenAI 兼容协议]
@@ -82,7 +83,7 @@ graph TB
     B7 --> C6
     C1 --> D2
     C3 --> D3
-    C4 --> D1
+    C4 --> D8
     C5 --> D3
     C5 --> D4
     C6 --> D3
@@ -110,7 +111,7 @@ graph TB
 | UI 框架 | Avalonia 11 + .NET 8 | 一套 XAML 跨 Win / macOS / Linux，团队已有积累 |
 | MVVM | CommunityToolkit.Mvvm 8.x | 源生成器减少样板代码，团队熟悉 |
 | 元数据存储 | SQLite + Microsoft.Data.Sqlite | 零服务、单文件、跨平台，适合单机应用 |
-| 向量检索 | sqlite-vec（SQLite 扩展） | 与元数据同库，部署简单；通过 `IVectorStore` 抽象预留替换空间 |
+| 向量检索 | Milvus（官方 C# SDK / gRPC） | 独立向量数据库，COSINE 检索与标量过滤；通过 `Milvus.Client` 3.x gRPC 接入，经内部 `IMilvusGateway` 隔离便于测试，SQLite 保留原始向量备份用于迁移与回填 |
 | PDF 解析 | PdfPig | 纯 .NET，无原生依赖，跨平台友好 |
 | DOCX 解析 | DocumentFormat.OpenXml | 官方库，稳定 |
 | Markdown | Markdig | 轻量，保留标题层级 |
@@ -252,7 +253,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `KnowledgeBases` | Id, Name, Description, CreatedAt, UpdatedAt | 知识库主表 |
 | `Documents` | Id, KnowledgeBaseId, FileName, FilePath, FileHash, Status, ErrorMessage, IndexedAt | 文档与索引状态；FileHash 用于增量判断 |
-| `Chunks` | Id, DocumentId, KnowledgeBaseId, Content, TokenCount, SourceLocation, Vector BLOB | 片段与向量（向量字段由 sqlite-vec 虚拟表承载） |
+| `Chunks` | Id, DocumentId, KnowledgeBaseId, Content, TokenCount, SourceLocation, Vector BLOB | 片段与向量（Vector 为本地原始向量备份；分块向量索引由 Milvus 集合承载） |
 | `Conversations` | Id, Title, EngineKind, CreatedAt, UpdatedAt | 会话 |
 | `Messages` | Id, ConversationId, Role, Content, CitationsJson, CreatedAt | 消息与引用溯源数据 |
 | `DownloadedModels` | Id, ModelTag, DisplayName, Kind(Generate/Embedding), SourceUrl, SizeBytes, LocalPath, Status(Downloading/Ready/Failed), Digest, DownloadedAt | 模型下载记录；Digest 用于完整性校验，LocalPath 指向模型目录 |
@@ -286,7 +287,7 @@ public interface IEmbeddingProvider
     Task<float[][]> EmbedAsync(IEnumerable<string> texts, CancellationToken ct);
 }
 
-// 向量存储（sqlite-vec 实现，预留替换）
+// 向量存储（Milvus 实现）
 public interface IVectorStore
 {
     Task UpsertAsync(IReadOnlyList<TextChunk> chunks, IReadOnlyList<float[]> vectors, CancellationToken ct);
@@ -343,7 +344,7 @@ public record DownloadProgress(
 | --- | --- | --- |
 | Windows | 自包含单文件 + Inno Setup 安装包 | 复用现有 `build-windows.bat` 版本号参数约定 |
 | macOS | `.app` Bundle + dmg | 需签名 / 公证才能免 Gatekeeper 提示；Keychain 存取 Key |
-| Linux | deb / AppImage（含 arm64 / loongarch64） | libsecret 凭据后端；sqlite-vec 原生扩展需按架构编译 |
+| Linux | deb / AppImage（含 arm64 / loongarch64） | libsecret 凭据后端；通过 gRPC 连接外部 Milvus 服务，无原生扩展依赖 |
 
 **平台抽象**：通过 `PlatformPathProvider` 统一数据目录（Win: `%APPDATA%`，macOS: `~/Library/Application Support`，Linux: `$XDG_DATA_HOME`）；通过 `ICredentialStore` 按平台选择加密后端。
 
@@ -363,7 +364,7 @@ public record DownloadProgress(
 
 ## 10. 性能与扩展性考虑
 
-- 向量检索走 sqlite-vec 原生索引，避免全表扫描；Chunk 表按 `KnowledgeBaseId` 建立索引。
+- 向量检索由 Milvus 集合承载（AUTOINDEX + COSINE，按知识库标量过滤），Chunk 表按 `KnowledgeBaseId` 建立索引；Milvus 不可用时降级 FTS5 关键词检索。
 - Embedding 批量调用（一次请求多个 Chunk），减少 HTTP 往返。
 - 索引构建采用后台任务 + 进度上报，不阻塞 UI；支持取消。
 - 下载进度以流式事件驱动 UI 刷新，避免轮询；下载任务与索引任务共用并发上限控制，防止争抢带宽 / CPU。
@@ -377,5 +378,5 @@ public record DownloadProgress(
 
 1. **默认 Embedding 模型**：本地默认用 `bge-m3` 还是 `nomic-embed-text`？需结合中文效果与模型体积评测后确定。
 2. **OCR 支持范围**：V1 是否包含扫描 PDF 的 OCR？若包含，跨平台 OCR 引擎选型（Tesseract / PaddleOCR）需单独评估。
-3. **sqlite-vec 在 loongarch64 上的可用性**：需验证，必要时提供纯托管向量检索降级方案。
+3. **Milvus 部署方式（已明确）**：桌面端默认连接本地/远程 Milvus gRPC 服务（`http://localhost:19530`），集合自动创建；无 Docker 环境可使用 Milvus Lite 本地 gRPC 服务，应用不绑定具体部署形态。
 4. **混合检索权重默认值**：需通过小样本评测确定初始值。

@@ -21,6 +21,38 @@ public sealed class MemoryTool : IAgentTool
         Texts.Get("memory.0240") +
         Texts.Get("memory.0241");
 
+    public ToolDefinition GetDefinition(bool direct) => new()
+    {
+        Name = Name,
+        Description = Texts.Get("tooldesc.memory"),
+        ParametersJson = """
+            {
+              "type":"object",
+              "properties":{
+                "action":{"type":"string","enum":["search","add","forget","consolidate"],"description":"Operation to perform"},
+                "query":{"type":"string","description":"Query for action=search"},
+                "content":{"type":"string","description":"Memory content for action=add"},
+                "memoryType":{"type":"string","enum":["working","episodic","semantic","perceptual"]},
+                "memoryTypes":{"type":"array","items":{"type":"string"}},
+                "limit":{"type":"integer"},
+                "importance":{"type":"number"},
+                "minImportance":{"type":"number"},
+                "knowledgeType":{"type":"string"},
+                "strategy":{"type":"string","enum":["importance_based","time_based","capacity_based"]},
+                "threshold":{"type":"number"},
+                "maxAgeDays":{"type":"integer"},
+                "fromType":{"type":"string"},
+                "toType":{"type":"string"},
+                "importanceThreshold":{"type":"number"}
+              },
+              "required":["action"]
+            }
+            """
+    };
+
+    public string NormalizeArguments(string argumentsJson)
+        => string.IsNullOrWhiteSpace(argumentsJson) ? "{}" : argumentsJson.Trim();
+
     public bool IsEnabled(AgentRequest request) => request.UseMemory;
 
     public string StatusText(string input) => Texts.Get("memory.0242");

@@ -2,7 +2,6 @@ namespace AIKnowledgeBase.Infrastructure.Persistence;
 
 using AIKnowledgeBase.Core;
 using AIKnowledgeBase.Core.Abstractions;
-using AIKnowledgeBase.Infrastructure.AI;
 using Microsoft.Data.Sqlite;
 
 /// <summary>
@@ -14,7 +13,7 @@ public sealed class AppDbContext : IDisposable
     private readonly SqliteConnection _connection;
     private readonly IAppLogger _log;
 
-    public AppDbContext(string databasePath, string? vectorExtensionPath = null, IAppLogger? logger = null)
+    public AppDbContext(string databasePath, IAppLogger? logger = null)
     {
         var directory = Path.GetDirectoryName(databasePath);
         if (!string.IsNullOrEmpty(directory))
@@ -26,23 +25,10 @@ public sealed class AppDbContext : IDisposable
         _connection = new SqliteConnection($"Data Source={databasePath}");
         _connection.Open();
 
-        // 本地向量数据库：sqlite-vec 扩展在连接级加载，失败不阻断应用，
-        // 由 SqliteVecVectorStore 自动降级到纯托管扫描。
-        VectorExtensionAvailable = SqliteVecLoader.TryLoad(_connection, vectorExtensionPath, out var error);
-        VectorExtensionError = error;
-        if (!VectorExtensionAvailable)
-            _log.Warn("Database", Texts.Format("log.db.vecFallback", error ?? ""));
-
         InitializeSchema();
     }
 
     public SqliteConnection Connection => _connection;
-
-    /// <summary>sqlite-vec 扩展是否加载成功。</summary>
-    public bool VectorExtensionAvailable { get; }
-
-    /// <summary>扩展加载失败原因；成功时为 null。</summary>
-    public string? VectorExtensionError { get; }
 
     private void InitializeSchema()
     {
@@ -205,7 +191,7 @@ public sealed class AppDbContext : IDisposable
     }
 
     /// <summary>
-    /// 兼容早期版本数据库：Chunks 补 Vector 列（纯托管向量索引）；
+    /// 兼容早期版本数据库：Chunks 补 Vector 列（本地原始向量备份，用于迁移与回填）；
     /// Messages 补 AgentMode / StepsJson 列（Agent 范式轨迹）。
     /// </summary>
     private void MigrateLegacySchema()

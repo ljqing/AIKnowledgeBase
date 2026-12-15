@@ -978,6 +978,7 @@ public sealed partial class ChatViewModel : ViewModelBase
             PreloadedContext = context,
             EnableMqe = _config.RetrievalMqeEnabled,
             EnableHyde = _config.RetrievalHydeEnabled,
+            EnableFunctionCalling = _config.ToolFunctionCallingEnabled,
             TopK = 5
         };
 
@@ -1049,6 +1050,7 @@ public sealed partial class ChatViewModel : ViewModelBase
             SkillPrompt = skillPrompt,
             EnableMqe = _config.RetrievalMqeEnabled,
             EnableHyde = _config.RetrievalHydeEnabled,
+            EnableFunctionCalling = _config.ToolFunctionCallingEnabled,
             TopK = 5
         };
 

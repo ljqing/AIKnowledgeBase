@@ -89,7 +89,8 @@ public sealed class McpRuntime : IAsyncDisposable
             foreach (var tool in tools)
             {
                 var name = MakeToolName(server, tool);
-                _tools.Register(new McpToolAdapter(name, connection, server.Name, tool.Name, tool.Description));
+                _tools.Register(new McpToolAdapter(name, connection, server.Name, tool.Name, tool.Description,
+                    tool.InputSchemaJson));
             }
 
             _log.Info("Mcp", Texts.Format("log.mcp.connected", server.Name, tools.Count));

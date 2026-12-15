@@ -6,21 +6,18 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="AIKnowledgeBase.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\AIKnowledgeBase.Core\AIKnowledgeBase.Core.csproj" />
   </ItemGroup>
 
-  <!-- sqlite-vec v0.1.9 loadable 扩展：随包分发，运行时按 RID 定位并加载 -->
-  <ItemGroup>
-    <None Remove="runtimes\**\*" />
-    <Content Include="runtimes\**\*">
-      <Link>runtimes\%(RecursiveDir)%(Filename)%(Extension)</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-    </Content>
-  </ItemGroup>
-
+  <!-- 向量检索改用外部 Milvus 服务（Milvus C# SDK / gRPC），不再随包分发 sqlite-vec 原生库 -->
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.0" />
+    <!-- Milvus 官方 C# SDK：gRPC 协议写入/检索/管理集合 -->
+    <PackageReference Include="Milvus.Client" Version="3.0.3" />
     <!-- 内置离线嵌入：ONNX Runtime CPU 推理（模型文件首次运行时下载，不随包分发） -->
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.20.1" />
     <PackageReference Include="PdfPig.Rendering.Skia" Version="0.1.16.8" />

@@ -80,6 +80,8 @@ public sealed record AgentRequest
     public bool EnableHyde { get; init; }
     public int MaxRounds { get; init; } = 6;
     public int TopK { get; init; } = 5;
+    /// <summary>是否启用模型原生 Function Calling；关闭后仅使用提示词文本协议。</summary>
+    public bool EnableFunctionCalling { get; init; } = true;
 }
 
 /// <summary>Agent 编排最终结果。</summary>

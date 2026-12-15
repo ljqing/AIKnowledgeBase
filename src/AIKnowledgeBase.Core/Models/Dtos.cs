@@ -74,12 +74,22 @@ public sealed record ChatRequest
     public required IReadOnlyList<ChatMessage> History { get; init; }
     public required IReadOnlyList<SearchResult> Context { get; init; }
     public string? SystemPrompt { get; init; }
+    /// <summary>开放给模型原生函数调用的工具定义；为空时按普通文本推理。</summary>
+    public IReadOnlyList<ToolDefinition> Tools { get; init; } = Array.Empty<ToolDefinition>();
+    /// <summary>原生函数调用选择策略（如 auto / none）；为空使用服务端默认值。</summary>
+    public string? ToolChoice { get; init; }
 }
 
 public sealed record ChatMessage
 {
     public required MessageRole Role { get; init; }
     public required string Content { get; init; }
+    /// <summary>assistant 消息携带的原生工具调用请求。</summary>
+    public IReadOnlyList<ToolInvocation> ToolCalls { get; init; } = Array.Empty<ToolInvocation>();
+    /// <summary>tool 消息对应的调用 Id。</summary>
+    public string? ToolCallId { get; init; }
+    /// <summary>tool 消息对应的工具名（Ollama 等协议需要）。</summary>
+    public string? ToolName { get; init; }
 }
 
 public sealed record ModelDownloadRequest

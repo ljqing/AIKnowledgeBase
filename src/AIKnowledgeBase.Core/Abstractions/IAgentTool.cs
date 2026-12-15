@@ -34,6 +34,21 @@ public interface IAgentTool
     /// <summary>写入 system prompt 的一行说明；direct 为直接回答模式的简化措辞。</summary>
     string PromptLine(bool direct);
 
+    /// <summary>供原生函数调用使用的工具定义（名称、描述与参数 JSON Schema）。</summary>
+    ToolDefinition GetDefinition(bool direct) => new()
+    {
+        Name = Name,
+        Description = PromptLine(direct),
+        ParametersJson = ToolDefinition.DefaultParametersJson
+    };
+
+    /// <summary>
+    /// 把原生函数调用的 JSON 参数转换为现有 ExecuteAsync 接受的输入文本。
+    /// 默认原样透传，工具可按自己的输入格式覆盖。
+    /// </summary>
+    string NormalizeArguments(string argumentsJson)
+        => string.IsNullOrWhiteSpace(argumentsJson) ? "" : argumentsJson.Trim();
+
     /// <summary>当前请求是否开放该工具。</summary>
     bool IsEnabled(AgentRequest request);
 
@@ -66,6 +81,9 @@ public interface IToolManager
 
     /// <summary>按当前请求生成工具清单文本，仅列出开放的工具。</summary>
     string BuildPrompt(AgentRequest request, bool direct);
+
+    /// <summary>按当前请求生成原生函数调用工具定义，仅包含开放的工具。</summary>
+    IReadOnlyList<ToolDefinition> GetDefinitions(AgentRequest request, bool direct);
 
     /// <summary>
     /// 统一执行入口。未注册工具、执行异常均转成 ToolExecutionResult，

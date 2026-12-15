@@ -16,12 +16,18 @@ internal static class AgentPrompts
 
     /// <summary>
     /// 工具清单由 IToolManager 统一生成，这里只负责按范式套模板。
+    /// nativeTools 为 true 时使用原生 Function Calling 引导语（工具定义经 ChatRequest.Tools 下发）。
     /// </summary>
-    public static string BuildSystemPrompt(AgentMode mode, string toolPrompt, bool hasEvidenceTools)
+    public static string BuildSystemPrompt(AgentMode mode, string toolPrompt, bool hasEvidenceTools,
+        bool nativeTools = false)
         => mode switch
         {
-            AgentMode.ReAct => BuildReAct(toolPrompt, hasEvidenceTools),
-            AgentMode.PlanAndSolve => BuildPlanAndSolve(toolPrompt, hasEvidenceTools),
+            AgentMode.ReAct => nativeTools
+                ? BuildReActNative(hasEvidenceTools)
+                : BuildReAct(toolPrompt, hasEvidenceTools),
+            AgentMode.PlanAndSolve => nativeTools
+                ? BuildPlanAndSolveNative(hasEvidenceTools)
+                : BuildPlanAndSolve(toolPrompt, hasEvidenceTools),
             // Direct 由 BuildDirectSystemPrompt 单独构造，避免把 ReAct 轨迹格式带给直接回答
             _ => ""
         };
@@ -30,14 +36,35 @@ internal static class AgentPrompts
     /// 直接回答模式的 system prompt：不要求任何推理轨迹，答案直接输出；
     /// 但当问题需要实时信息或已有资料不足时，允许按需调用工具。
     /// </summary>
-    public static string BuildDirectSystemPrompt(string toolPrompt, bool hasEvidenceTools)
+    public static string BuildDirectSystemPrompt(string toolPrompt, bool hasEvidenceTools,
+        bool nativeTools = false)
     {
         var evidence = hasEvidenceTools
             ? Texts.Get("agentprompts.0187")
             : Texts.Get("agentprompts.0188");
 
-        return Texts.Render("prompt.direct",
-            ("toolPrompt", toolPrompt), ("evidence", evidence));
+        return nativeTools
+            ? Texts.Render("prompt.direct.native", ("evidence", evidence))
+            : Texts.Render("prompt.direct",
+                ("toolPrompt", toolPrompt), ("evidence", evidence));
+    }
+
+    private static string BuildReActNative(bool hasEvidenceTools)
+    {
+        var evidence = hasEvidenceTools
+            ? Texts.Get("agentprompts.0189")
+            : Texts.Get("agentprompts.0190");
+        return Texts.Render("prompt.react.native",
+            ("Thought", Thought), ("Answer", Answer), ("evidence", evidence));
+    }
+
+    private static string BuildPlanAndSolveNative(bool hasEvidenceTools)
+    {
+        var evidence = hasEvidenceTools
+            ? Texts.Get("agentprompts.0191")
+            : Texts.Get("agentprompts.0192");
+        return Texts.Render("prompt.plan.native",
+            ("Plan", Plan), ("Step", Step), ("Answer", Answer), ("evidence", evidence));
     }
 
     private static string BuildReAct(string tool, bool hasKnowledgeBase)

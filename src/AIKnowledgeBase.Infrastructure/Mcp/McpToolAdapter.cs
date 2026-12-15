@@ -15,15 +15,17 @@ public sealed class McpToolAdapter : IAgentTool
     private readonly McpConnection _connection;
     private readonly string _serverName;
     private readonly string _toolName;
+    private readonly string _parametersJson;
 
     public McpToolAdapter(string name, McpConnection connection, string serverName, string toolName,
-        string description)
+        string description, string? inputSchemaJson = null)
     {
         Name = name;
         _connection = connection;
         _serverName = serverName;
         _toolName = toolName;
         Description = description ?? "";
+        _parametersJson = NormalizeSchema(inputSchemaJson);
     }
 
     public string Name { get; }
@@ -32,6 +34,16 @@ public sealed class McpToolAdapter : IAgentTool
 
     public string PromptLine(bool direct)
         => Texts.Format("mcp.promptLine", Name, Truncate(Description), _serverName);
+
+    public ToolDefinition GetDefinition(bool direct) => new()
+    {
+        Name = Name,
+        Description = string.IsNullOrWhiteSpace(Description) ? PromptLine(direct) : Description,
+        ParametersJson = _parametersJson
+    };
+
+    public string NormalizeArguments(string argumentsJson)
+        => string.IsNullOrWhiteSpace(argumentsJson) ? "{}" : argumentsJson.Trim();
 
     public bool IsEnabled(AgentRequest request) => _connection.IsAlive;
 
@@ -69,6 +81,24 @@ public sealed class McpToolAdapter : IAgentTool
     private static string TruncateObservation(string text)
         => string.IsNullOrEmpty(text) ? "" :
            text.Length <= 4000 ? text : text[..4000] + "\n…";
+
+    private static string NormalizeSchema(string? schemaJson)
+    {
+        if (string.IsNullOrWhiteSpace(schemaJson)) return ToolDefinition.DefaultParametersJson;
+        var text = schemaJson.Trim();
+        if (!text.StartsWith('{')) return ToolDefinition.DefaultParametersJson;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(text);
+            return doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                ? text
+                : ToolDefinition.DefaultParametersJson;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return ToolDefinition.DefaultParametersJson;
+        }
+    }
 
     private static string Truncate(string text)
         => string.IsNullOrEmpty(text) || text.Length <= MaxDescriptionChars

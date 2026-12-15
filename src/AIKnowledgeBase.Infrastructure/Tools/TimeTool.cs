@@ -18,6 +18,17 @@ public sealed class TimeTool : IAgentTool
         Texts.Get("time.0309") +
         "time({\"timezone\":\"Asia/Shanghai\",\"format\":\"yyyy-MM-dd HH:mm\"})";
 
+    public ToolDefinition GetDefinition(bool direct) => new()
+    {
+        Name = Name,
+        Description = Texts.Get("tooldesc.time"),
+        ParametersJson = """
+            {"type":"object","properties":{"timezone":{"type":"string","description":"IANA timezone, e.g. Asia/Shanghai; use UTC for UTC; omit for local time"},"format":{"type":"string","description":"Optional .NET date/time format"}}}
+            """
+    };
+
+    public string NormalizeArguments(string argumentsJson) => ToolArguments.KeepNonEmpty(argumentsJson);
+
     public bool IsEnabled(AgentRequest request) => request.UseTime;
 
     public string StatusText(string input) => Texts.Get("time.0310");

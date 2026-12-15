@@ -105,7 +105,7 @@ public sealed class IndexingService
             // 解析失败时旧分块与向量保持原样，文档仍可检索，不会变成"文本在、向量没了"的半成品
             if (existing is not null)
             {
-                // vec0 里的向量不会随分块自动删除，不清理会留下指向已不存在分块的孤儿行
+                // 向量库中的旧向量不会随 SQLite 分块删除，不清理会留下指向已不存在分块的孤儿行
                 await _vectors.DeleteByDocumentAsync(document.Id, ct);
             }
 

@@ -21,6 +21,18 @@ public sealed class KnowledgeSearchTool : IAgentTool
         ? Texts.Get("knowledgesearch.0306")
         : Texts.Get("knowledgesearch.0307");
 
+    public ToolDefinition GetDefinition(bool direct) => new()
+    {
+        Name = Name,
+        Description = Texts.Get(direct ? "tooldesc.search.direct" : "tooldesc.search"),
+        ParametersJson = """
+            {"type":"object","properties":{"query":{"type":"string","description":"Search keywords or question"}},"required":["query"]}
+            """
+    };
+
+    public string NormalizeArguments(string argumentsJson)
+        => ToolArguments.ExtractText(argumentsJson, "query", "q", "question", "keyword", "keywords", "input");
+
     public bool IsEnabled(AgentRequest request) => request.UseKnowledgeBase;
 
     public string StatusText(string input) => Texts.Format("knowledgesearch.0308", input);

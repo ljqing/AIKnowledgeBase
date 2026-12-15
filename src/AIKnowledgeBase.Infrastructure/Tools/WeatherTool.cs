@@ -18,6 +18,18 @@ public class WeatherTool : IAgentTool
 
     public string PromptLine(bool direct) => Texts.Get("weather.prompt");
 
+    public ToolDefinition GetDefinition(bool direct) => new()
+    {
+        Name = Name,
+        Description = Texts.Get("tooldesc.weather"),
+        ParametersJson = """
+            {"type":"object","properties":{"city":{"type":"string","description":"City or address to look up the weather for"}},"required":["city"]}
+            """
+    };
+
+    public string NormalizeArguments(string argumentsJson)
+        => ToolArguments.ExtractText(argumentsJson, "city", "address", "location", "地址", "城市", "query", "input");
+
     public bool IsEnabled(AgentRequest request) => request.UseWeather;
 
     public string StatusText(string input) => Texts.Format("weather.status", input);
