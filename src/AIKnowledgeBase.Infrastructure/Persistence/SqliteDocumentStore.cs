@@ -1,14 +1,23 @@
 namespace AIKnowledgeBase.Infrastructure.Persistence;
 
+using AIKnowledgeBase.Core;
+using AIKnowledgeBase.Core.Abstractions;
 using AIKnowledgeBase.Core.Models;
+using AIKnowledgeBase.Infrastructure.AI;
 using Microsoft.Data.Sqlite;
 
 /// <summary>基于 AppDbContext 的 KnowledgeBases / Documents / Chunks 持久化实现。</summary>
 public sealed class SqliteDocumentStore : IDocumentStore
 {
     private readonly AppDbContext _db;
+    private readonly IAppLogger _log;
+    private readonly SemaphoreSlim _ftsGate = new(1, 1);
 
-    public SqliteDocumentStore(AppDbContext db) => _db = db;
+    public SqliteDocumentStore(AppDbContext db, IAppLogger? logger = null)
+    {
+        _db = db;
+        _log = logger ?? NullAppLogger.Instance;
+    }
 
     #region 知识库
 
@@ -58,6 +67,7 @@ public sealed class SqliteDocumentStore : IDocumentStore
     {
         await using var tx = (SqliteTransaction)_db.Connection.BeginTransaction();
 
+        await DeleteFtsByScopeAsync(tx, "KnowledgeBaseId", id, ct);
         await ExecAsync(tx, "DELETE FROM Chunks WHERE KnowledgeBaseId = $id;", id, ct);
         await ExecAsync(tx, "DELETE FROM Documents WHERE KnowledgeBaseId = $id;", id, ct);
         await ExecAsync(tx, "DELETE FROM KnowledgeBases WHERE Id = $id;", id, ct);
@@ -126,6 +136,7 @@ public sealed class SqliteDocumentStore : IDocumentStore
     public async Task DeleteDocumentAsync(Guid id, CancellationToken ct)
     {
         await using var tx = (SqliteTransaction)_db.Connection.BeginTransaction();
+        await DeleteFtsByScopeAsync(tx, "DocumentId", id, ct);
         await ExecAsync(tx, "DELETE FROM Chunks WHERE DocumentId = $id;", id, ct);
         await ExecAsync(tx, "DELETE FROM Documents WHERE Id = $id;", id, ct);
         await tx.CommitAsync(ct);
@@ -139,6 +150,8 @@ public sealed class SqliteDocumentStore : IDocumentStore
         IReadOnlyList<TextChunk> chunks, CancellationToken ct)
     {
         await using var tx = (SqliteTransaction)_db.Connection.BeginTransaction();
+
+        await DeleteFtsByScopeAsync(tx, "DocumentId", documentId, ct);
 
         await using (var del = _db.Connection.CreateCommand())
         {
@@ -167,6 +180,7 @@ public sealed class SqliteDocumentStore : IDocumentStore
             await ins.ExecuteNonQueryAsync(ct);
         }
 
+        await InsertFtsAsync(tx, chunks, ct);
         await tx.CommitAsync(ct);
     }
 
@@ -184,10 +198,10 @@ public sealed class SqliteDocumentStore : IDocumentStore
 
     public async Task DeleteChunksAsync(Guid documentId, CancellationToken ct)
     {
-        await using var cmd = _db.Connection.CreateCommand();
-        cmd.CommandText = "DELETE FROM Chunks WHERE DocumentId = $id;";
-        cmd.Parameters.AddWithValue("$id", documentId.ToString());
-        await cmd.ExecuteNonQueryAsync(ct);
+        await using var tx = (SqliteTransaction)_db.Connection.BeginTransaction();
+        await DeleteFtsByScopeAsync(tx, "DocumentId", documentId, ct);
+        await ExecAsync(tx, "DELETE FROM Chunks WHERE DocumentId = $id;", documentId, ct);
+        await tx.CommitAsync(ct);
     }
 
     /// <summary>
@@ -264,6 +278,149 @@ public sealed class SqliteDocumentStore : IDocumentStore
               );
             """;
         return await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    #endregion
+
+    #region 关键词索引（FTS5）
+
+    private bool FtsEnabled => _db.KeywordIndexAvailable;
+
+    /// <summary>把分块词元写入 FTS 索引（与 Chunks 同事务，保证两边一致）。</summary>
+    private async Task InsertFtsAsync(
+        SqliteTransaction tx, IReadOnlyList<TextChunk> chunks, CancellationToken ct)
+    {
+        if (!FtsEnabled || chunks.Count == 0) return;
+
+        foreach (var chunk in chunks)
+        {
+            var tokens = TextTokenizer.BuildTokensDocument(chunk.Content);
+            if (tokens.Length == 0) continue;
+
+            await using var ins = _db.Connection.CreateCommand();
+            ins.Transaction = tx;
+            ins.CommandText = "INSERT INTO ChunksFts (ChunkId, Tokens) VALUES ($id, $tokens);";
+            ins.Parameters.AddWithValue("$id", chunk.Id.ToString());
+            ins.Parameters.AddWithValue("$tokens", tokens);
+            await ins.ExecuteNonQueryAsync(ct);
+        }
+    }
+
+    /// <summary>按 Chunks 的某个外键范围删掉对应 FTS 行；必须在删 Chunks 之前调用。</summary>
+    private async Task DeleteFtsByScopeAsync(
+        SqliteTransaction tx, string column, Guid id, CancellationToken ct)
+    {
+        if (!FtsEnabled) return;
+        // column 只会是 DocumentId / KnowledgeBaseId 这两个内部常量，不接受外部输入
+        await using var cmd = _db.Connection.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText =
+            $"DELETE FROM ChunksFts WHERE ChunkId IN (SELECT Id FROM Chunks WHERE {column} = $id);";
+        cmd.Parameters.AddWithValue("$id", id.ToString());
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    /// <summary>
+    /// 按关键词查候选分块，bm25 排序。返回 null 表示索引不可用（或尚未建好），
+    /// 由调用方退回全表扫描；返回空列表表示索引可用但确实没有命中。
+    /// </summary>
+    public async Task<IReadOnlyList<TextChunk>?> SearchChunksByKeywordsAsync(
+        string matchQuery, Guid? knowledgeBaseId, int limit, CancellationToken ct)
+    {
+        if (!FtsEnabled || string.IsNullOrWhiteSpace(matchQuery)) return null;
+
+        // 首次使用（或历史库里还没有 FTS 数据）时按 Chunks 重建一次
+        if (!await EnsureKeywordIndexAsync(ct)) return null;
+
+        await using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = knowledgeBaseId is null
+            ? """
+              SELECT c.* FROM ChunksFts f
+              JOIN Chunks c ON c.Id = f.ChunkId
+              WHERE ChunksFts MATCH $q
+              ORDER BY bm25(ChunksFts)
+              LIMIT $limit;
+              """
+            : """
+              SELECT c.* FROM ChunksFts f
+              JOIN Chunks c ON c.Id = f.ChunkId
+              WHERE ChunksFts MATCH $q AND c.KnowledgeBaseId = $kb
+              ORDER BY bm25(ChunksFts)
+              LIMIT $limit;
+              """;
+        cmd.Parameters.AddWithValue("$q", matchQuery);
+        if (knowledgeBaseId is not null)
+            cmd.Parameters.AddWithValue("$kb", knowledgeBaseId.Value.ToString());
+        cmd.Parameters.AddWithValue("$limit", Math.Max(1, limit));
+
+        try
+        {
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            var result = new List<TextChunk>();
+            while (await reader.ReadAsync(ct))
+                result.Add(MapChunk(reader));
+            return result;
+        }
+        catch (SqliteException ex)
+        {
+            // MATCH 语法异常（词元里混进了非法字符）不该让检索整体失败
+            _log.Debug("Retrieval", Texts.Get("log.retrieval.ftsFallback"), ex);
+            return null;
+        }
+    }
+
+    private bool _keywordIndexChecked;
+
+    /// <summary>FTS 行数与 Chunks 行数不一致时重建索引；返回索引是否可用。</summary>
+    private async Task<bool> EnsureKeywordIndexAsync(CancellationToken ct)
+    {
+        if (_keywordIndexChecked) return true;
+
+        // 并发检索可能在首轮同时触发重建：加锁并二次检查，避免重复 DELETE/INSERT FTS
+        await _ftsGate.WaitAsync(ct);
+        try
+        {
+            if (_keywordIndexChecked) return true;
+
+            var chunkCount = await ScalarAsync("SELECT COUNT(*) FROM Chunks;", ct);
+            var ftsCount = await ScalarAsync("SELECT COUNT(*) FROM ChunksFts;", ct);
+            if (chunkCount != ftsCount)
+            {
+                var chunks = new List<TextChunk>();
+                await using (var cmd = _db.Connection.CreateCommand())
+                {
+                    cmd.CommandText = "SELECT * FROM Chunks;";
+                    await using var reader = await cmd.ExecuteReaderAsync(ct);
+                    while (await reader.ReadAsync(ct))
+                        chunks.Add(MapChunk(reader));
+                }
+
+                await using var tx = (SqliteTransaction)_db.Connection.BeginTransaction();
+                await using (var del = _db.Connection.CreateCommand())
+                {
+                    del.Transaction = tx;
+                    del.CommandText = "DELETE FROM ChunksFts;";
+                    await del.ExecuteNonQueryAsync(ct);
+                }
+                await InsertFtsAsync(tx, chunks, ct);
+                await tx.CommitAsync(ct);
+            }
+
+            _keywordIndexChecked = true;
+            return true;
+        }
+        finally
+        {
+            _ftsGate.Release();
+        }
+    }
+
+    private async Task<long> ScalarAsync(string sql, CancellationToken ct)
+    {
+        await using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = sql;
+        var value = await cmd.ExecuteScalarAsync(ct);
+        return value is long l ? l : 0;
     }
 
     #endregion

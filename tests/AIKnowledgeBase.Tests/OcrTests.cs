@@ -61,19 +61,21 @@ public class OcrTests
     }
 
     [Fact]
-    public async Task CompositeParser_Image_WhenOcrUnavailable_DegradesGracefully()
+    public async Task CompositeParser_Image_WhenOcrUnavailable_FailsWithClearMessage()
     {
+        // 行为契约：OCR 不可用时直接失败，不再写入占位文本。
+        // 占位文本一旦入库就会变成可检索、可引用的"内容"，比索引失败更有害。
         var fake = new FakeOcrService { IsAvailable = false };
         var parser = new CompositeDocumentParser(fake);
         var path = Path.Combine(Path.GetTempPath(), $"ocr_{Guid.NewGuid():N}.jpg");
         await File.WriteAllBytesAsync(path, new byte[] { 1 });
         try
         {
-            var result = await parser.ParseAsync(path, CancellationToken.None);
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => parser.ParseAsync(path, CancellationToken.None));
 
             Assert.Equal(0, fake.CallCount);
-            Assert.Contains("OCR", result.FullText);
-            Assert.Equal("图片", result.Blocks[0].Location);
+            Assert.Contains("OCR", ex.Message);
         }
         finally
         {

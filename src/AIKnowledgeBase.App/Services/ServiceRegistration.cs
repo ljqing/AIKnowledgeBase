@@ -64,7 +64,8 @@ public static class ServiceRegistration
             services.AddSingleton<IOcrService, NoOpOcrService>();
 
         // 文档解析 / 索引 / 检索链路
-        services.AddSingleton<IDocumentParser>(sp => new CompositeDocumentParser(sp.GetService<IOcrService>()));
+        services.AddSingleton<IDocumentParser>(sp => new CompositeDocumentParser(
+            sp.GetService<IOcrService>(), log));
         services.AddSingleton<ITextChunker, TextChunker>();
         services.AddSingleton<IDocumentStore, SqliteDocumentStore>();
         // 本地向量数据库：sqlite-vec vec0 索引，扩展缺失时自动降级纯托管扫描

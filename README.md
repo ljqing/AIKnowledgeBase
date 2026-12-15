@@ -5,7 +5,7 @@
 ![.NET](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet)
 ![Avalonia](https://img.shields.io/badge/Avalonia-12.1.6-8B5CF6)
 ![sqlite-vec](https://img.shields.io/badge/vector%20db-sqlite--vec%200.1.9-2E5D4E)
-![Tests](https://img.shields.io/badge/tests-222%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-283%20passed-brightgreen)
 
 ---
 
@@ -16,7 +16,10 @@
 - **应用内模型下载** — 模型获取、进度查看、暂停/恢复、断点续传（HTTP Range + `.part` + SHA-256）全部在界面完成，无需命令行。
 - **知识库与文档管理** — 知识库独立建库；支持 PDF / DOCX / TXT / Markdown / HTML 导入，自动解析、切分、向量化并建立索引。
 - **本地向量数据库** — 基于 [sqlite-vec](https://github.com/asg017/sqlite-vec) `vec0` 虚拟表的原生 KNN 检索，按知识库隔离，维度自适应，覆盖 Windows / macOS / Linux 五大架构；扩展缺失时自动降级为纯托管扫描。
-- **OCR 识别** — Tesseract 5 + `chi_sim` 语言包，处理图片与扫描版 PDF；识别失败不阻断文档索引。
+- **OCR 识别** — Tesseract 5 + `chi_sim` 语言包，处理图片与扫描版 PDF；OCR 不可用或无可用文本时明确报错，不再写入占位内容。
+- **解析清洗流水线** — PDF 两遍扫描识别跨页页眉页脚并剔除页码，封面/版权页与重复页自动跳过；统一去控制符、私用区乱码、汉字间伪空格；文本层按「有效字符比例」判可用性，伪文本改走 OCR，占位文本不入索引。
+- **按 token 精确切分** — 中文 1 字 = 1 token，窗口与重叠都按 token 计算（不再用字符窗口），句末回退后从实际块尾反推重叠，不跳字；过短碎片仅在同来源位置内合并。
+- **FTS5 关键词索引** — 分块入库时同步写入 `ChunksFts`（bigram 词元 + unicode61），检索先按 bm25 取候选再按统一口径重排；索引不可用时自动退回全表扫描。
 - **RAG 问答与引用溯源** — 检索 TopK 片段注入上下文，回答标注来源文档与页码/段落；带相关性门槛，无关问题不会误显示来源。
 - **混合检索增强**（可选） — RRF 融合、MQE 多查询扩展、HyDE 假设文档嵌入；关闭时行为与基础检索完全一致。
 - **四层记忆系统** — 工作 / 情景 / 语义 / 感知记忆，支持 TTL、容量淘汰、整合与遗忘；对话前召回相关记忆（词法 + 向量混合评分、相关性门槛），回答后自动沉淀，长期记忆跨会话可见。
@@ -54,7 +57,7 @@
 | `AIKnowledgeBase.Core` | 实体、DTO、枚举与抽象接口，不依赖任何基础设施 |
 | `AIKnowledgeBase.Infrastructure` | 持久化、文档解析、OCR、Embedding、推理引擎、检索、记忆、Agent、下载器 |
 | `AIKnowledgeBase.App` | Avalonia 桌面 UI、MVVM、主题、依赖注入组装 |
-| `AIKnowledgeBase.Tests` | xUnit 单元测试与集成测试（222 个） |
+| `AIKnowledgeBase.Tests` | xUnit 单元测试与集成测试（283 个） |
 
 主要依赖：Avalonia 12.1.6、SukiUI 7.0.1、CommunityToolkit.Mvvm 8.4.2、Microsoft.Data.Sqlite 8.0、sqlite-vec 0.1.9、PdfPig 0.1.16、Tesseract 5.2.0、Microsoft.ML.OnnxRuntime 1.20.1、Markdig 0.37、xUnit 2.9.2。
 
@@ -141,7 +144,7 @@ AIKnowledgeBase/
 dotnet test AIKnowledgeBase.slnx --nologo
 ```
 
-当前全量 **222/222 通过**，覆盖文档解析与索引、OCR、下载与断点续传、在线/本地推理、RAG 门槛与混合检索、sqlite-vec KNN 与迁移、记忆系统、Agent 编排与会话持久化、ONNX 分词与向量维度一致性、嵌入降级链、界面文案本地化。
+当前全量 **283/283 通过**，覆盖文档解析与索引、OCR、下载与断点续传、在线/本地推理、RAG 门槛与混合检索、sqlite-vec KNN 与迁移、记忆系统、Agent 编排与会话持久化、ONNX 分词与向量维度一致性、嵌入降级链、界面文案本地化。
 
 ## 已知限制
 

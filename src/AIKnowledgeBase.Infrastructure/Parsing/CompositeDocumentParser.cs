@@ -31,10 +31,12 @@ public sealed class CompositeDocumentParser : IDocumentParser
         new MarkdownPipelineBuilder().UseAdvancedExtensions().Build();
 
     private readonly IOcrService? _ocr;
+    private readonly IAppLogger _log;
 
-    public CompositeDocumentParser(IOcrService? ocr = null)
+    public CompositeDocumentParser(IOcrService? ocr = null, IAppLogger? logger = null)
     {
         _ocr = ocr;
+        _log = logger ?? NullAppLogger.Instance;
     }
 
     public bool CanParse(string extension)
@@ -49,9 +51,9 @@ public sealed class CompositeDocumentParser : IDocumentParser
         var ext = Path.GetExtension(filePath);
         var fileName = Path.GetFileName(filePath);
 
-        var (fullText, blocks) = ext.ToLowerInvariant() switch
+        var (_, blocks) = ext.ToLowerInvariant() switch
         {
-            ".pdf" => await PdfDocumentParser.ParseAsync(filePath, _ocr, ct),
+            ".pdf" => await PdfDocumentParser.ParseAsync(filePath, _ocr, _log, ct),
             ".docx" => await DocxDocumentParser.ParseAsync(filePath, ct),
             ".md" or ".markdown" => ParseMarkdown(await ReadAllTextAsync(filePath, ct)),
             ".html" or ".htm" => ParseHtml(await ReadAllTextAsync(filePath, ct)),
@@ -59,27 +61,40 @@ public sealed class CompositeDocumentParser : IDocumentParser
             _ => ParsePlainText(await ReadAllTextAsync(filePath, ct))
         };
 
+        // 统一做字符级清洗：各解析器只负责结构，空白/乱码/伪空格收敛到一处
+        blocks = blocks
+            .Select(b => new SourceBlock { Text = TextNormalizer.Normalize(b.Text), Location = b.Location })
+            .Where(b => b.Text.Length > 0)
+            .Where(b => !TextNormalizer.IsFragment(b.Text))
+            .ToList();
+
+        if (blocks.Count == 0)
+            throw new InvalidOperationException(Texts.Get("compositedocument.0278"));
+
         return new ParsedDocument
         {
             FileName = fileName,
-            FullText = fullText,
+            // 正文与来源块保持同源：碎片块被丢弃后，全文里也不该再留着它
+            FullText = string.Join("\n\n", blocks.Select(b => b.Text)),
             Blocks = blocks
         };
     }
 
-    /// <summary>图片：整张图走 OCR，作为单一来源块（Location 标注"图片 OCR"）。</summary>
+    /// <summary>
+    /// 图片：整张图走 OCR，作为单一来源块（Location 标注"图片 OCR"）。
+    /// OCR 不可用或没识别出文字时直接报错，不再写入占位文本——
+    /// 占位文本一旦入库就会变成可检索、可引用的"内容"。
+    /// </summary>
     private async Task<(string, IReadOnlyList<SourceBlock>)> ParseImageAsync(string path, CancellationToken ct)
     {
         if (_ocr?.IsAvailable != true)
-        {
-            var msg = Texts.Get("compositedocument.0263");
-            return (msg, new List<SourceBlock> { new() { Text = msg, Location = Texts.Get("compositedocument.0264") } });
-        }
+            throw new InvalidOperationException(Texts.Get("compositedocument.0279"));
 
         var bytes = await File.ReadAllBytesAsync(path, ct);
-        var text = await _ocr.RecognizeAsync(bytes, ct);
-        if (string.IsNullOrWhiteSpace(text))
-            text = Texts.Get("compositedocument.0265");
+        var text = TextNormalizer.Normalize(await _ocr.RecognizeAsync(bytes, ct));
+        if (!TextNormalizer.IsUsableText(text, 2, out _))
+            throw new InvalidOperationException(Texts.Get("compositedocument.0280"));
+
         var blocks = new List<SourceBlock> { new() { Text = text, Location = Texts.Get("compositedocument.0266") } };
         return (text, blocks);
     }

@@ -101,6 +101,14 @@ public sealed class IndexingService
                 DocumentName = fileName
             }).ToList();
 
+            // 复用旧记录时，等解析/切分成功后再清旧向量并替换分块：
+            // 解析失败时旧分块与向量保持原样，文档仍可检索，不会变成"文本在、向量没了"的半成品
+            if (existing is not null)
+            {
+                // vec0 里的向量不会随分块自动删除，不清理会留下指向已不存在分块的孤儿行
+                await _vectors.DeleteByDocumentAsync(document.Id, ct);
+            }
+
             await _store.ReplaceChunksAsync(document.Id, knowledgeBaseId, bound, ct);
 
             // 向量化失败不阻断：保留文本索引供关键词检索

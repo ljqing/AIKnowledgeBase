@@ -777,7 +777,7 @@ public sealed partial class ChatViewModel : ViewModelBase
         if (text.Length > 0)
         {
             await PersistMessageAsync(conversationId, MessageRole.Assistant, answer.Content,
-                BuildCitations(context), mode, stepDtos);
+                BuildCitations(context, answer.Content), mode, stepDtos);
             await RecordMemoryAsync(question, answer.Content, conversationId, context.Count > 0);
         }
 
@@ -905,7 +905,10 @@ public sealed partial class ChatViewModel : ViewModelBase
         Guid? sessionId = null, string skillPrompt = "")
     {
         IReadOnlyList<SearchResult> context = Array.Empty<SearchResult>();
-        if (UseKnowledgeBase)
+        // 闲聊/身份询问/时间日期这类问题不查知识库：它们的向量分数并不比真问题低，
+        // 检索出来的教材片段只会变成答案下方一串误导性来源。
+        var shouldSearch = UseKnowledgeBase && QueryIntent.ShouldSearchKnowledge(question);
+        if (shouldSearch)
         {
             var scope = new RetrievalScope
             {
@@ -946,6 +949,13 @@ public sealed partial class ChatViewModel : ViewModelBase
             }
             _hasRetrieved = true;
             await Dispatcher.UIThread.InvokeAsync(() => UpdateRetrievalSummary(context));
+        }
+        else if (UseKnowledgeBase)
+        {
+            // UseKnowledgeBase 为真但 shouldSearch 为假：本轮是闲聊或时间类问题
+            _hasRetrieved = true;
+            _log.Info("Chat", Texts.Get("log.chat.searchSkipped"));
+            await Dispatcher.UIThread.InvokeAsync(() => RetrievalSummary = Texts.Get("chat.0044"));
         }
 
         // 来源在 AgentFinished 后按"答案实际使用的资料"统一设置；此处不提前展示预加载命中，
@@ -1004,11 +1014,12 @@ public sealed partial class ChatViewModel : ViewModelBase
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             answer.Content = text.Length > 0 ? text.ToString() : Texts.Get("chat.0039");
-            answer.Sources = FormatSources(BuildCitations(context));
+            answer.Sources = FormatSources(BuildCitations(context, answer.Content));
             answer.IsPending = false;
             // 出答案后思考过程自动收起，答案占据视线
             if (answer.Steps.Count > 0) answer.IsTraceExpanded = false;
-            UpdateRetrievalSummary(context);
+            // 闲聊/时间类问题本轮未检索，保留"未检索知识库"的提示，不被空上下文覆盖成"未命中"
+            if (!UseKnowledgeBase || shouldSearch) UpdateRetrievalSummary(context);
             if (Hint.StartsWith(Texts.Get("chat.0040"), StringComparison.Ordinal)) Hint = "";
         });
         return (text, context);
@@ -1099,7 +1110,7 @@ public sealed partial class ChatViewModel : ViewModelBase
         {
             answer.Content = text.ToString();
             answer.IsPending = false;
-            answer.Sources = FormatSources(BuildCitations(context));
+            answer.Sources = FormatSources(BuildCitations(context, answer.Content));
             // 出答案后思考过程自动收起，答案占据视线
             if (answer.Steps.Count > 0) answer.IsTraceExpanded = false;
             if (text.Length == 0)
@@ -1109,13 +1120,20 @@ public sealed partial class ChatViewModel : ViewModelBase
     }
 
     /// <summary>把检索片段的文档名/位置序列化到消息记录。</summary>
-    private static string? BuildCitations(IReadOnlyList<SearchResult> context)
+    private static string? BuildCitations(IReadOnlyList<SearchResult> context, string answer)
     {
         // 只有达到常规相关性门槛的命中才配称作"来源"；降级召回的弱命中
         // 仅供模型参考，不展示为引用（否则无关问题下方会冒出误导性来源）。
         var citable = RetrievalService.Citable(context);
         if (citable.Count == 0) return null;
-        var sources = citable.Select(r =>
+
+        // 分数过线不等于用上了：答案里没有任何资料原文片段时，说明这轮是模型自己的话，
+        // 不把检索片段挂成引用；逐片段判定，只保留真正被答案引用的资料。
+        var grounded = citable
+            .Where(r => CitationGrounding.IsGrounded(answer, new[] { r }))
+            .ToList();
+        if (grounded.Count == 0) return null;
+        var sources = grounded.Select(r =>
         {
             var loc = string.IsNullOrWhiteSpace(r.Chunk.SourceLocation) ? "" : $"（{r.Chunk.SourceLocation}）";
             return Texts.Format("chat.0042", r.Chunk.DocumentName ?? Texts.Get("common.defaultDocument"), loc);

@@ -37,4 +37,11 @@ public interface IDocumentStore
     /// <summary>回填完成后清掉"向量化已跳过"的历史提示（对应文档现在已有向量）。返回清理条数。</summary>
     Task<int> ClearVectorWarningsAsync(CancellationToken ct);
     Task DeleteChunksAsync(Guid documentId, CancellationToken ct);
+
+    /// <summary>
+    /// 按 FTS5 MATCH 表达式取候选分块（bm25 排序）。
+    /// 返回 null 表示关键词索引不可用，调用方应退回全表扫描；空列表表示确实没有命中。
+    /// </summary>
+    Task<IReadOnlyList<TextChunk>?> SearchChunksByKeywordsAsync(
+        string matchQuery, Guid? knowledgeBaseId, int limit, CancellationToken ct);
 }

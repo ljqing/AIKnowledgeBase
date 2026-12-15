@@ -257,21 +257,15 @@ public sealed class RetrievalService : IRetrievalService
     private async Task<IReadOnlyList<SearchResult>> KeywordSearchAsync(
         string question, Guid? kbId, RetrievalScope scope, int topK, CancellationToken ct)
     {
-        var chunks = await _store.ListChunksAsync(kbId ?? Guid.Empty, ct);
-        if (chunks.Count == 0 && kbId is null)
-        {
-            var kbs = await _store.ListKnowledgeBasesAsync(ct);
-            var all = new List<TextChunk>();
-            foreach (var kb in kbs)
-                all.AddRange(await _store.ListChunksAsync(kb.Id, ct));
-            chunks = all;
-        }
-
         var tokens = Tokenize(question);
         if (tokens.Count == 0) return Array.Empty<SearchResult>();
 
+        // 优先走 FTS5：先按 bm25 取一批候选，再用同一套 Score 口径重排并卡阈值，
+        // 这样命中判定与阈值语义保持不变，只是不再对全表逐块现场分词。
+        var candidates = await SearchCandidatesAsync(question, kbId, topK, ct);
+
         var scored = new List<SearchResult>();
-        foreach (var chunk in chunks)
+        foreach (var chunk in candidates)
         {
             ct.ThrowIfCancellationRequested();
             var contentTokens = Tokenize(chunk.Content);
@@ -281,6 +275,40 @@ public sealed class RetrievalService : IRetrievalService
                 scored.Add(new SearchResult { Chunk = chunk, Score = score });
         }
         return scored.OrderByDescending(s => s.Score).Take(topK).ToList();
+    }
+
+    /// <summary>
+    /// 关键词候选集：FTS 索引可用时取排序后的前若干条，否则退回全表扫描。
+    /// 候选数取 topK 的 40 倍（下限 200），给重排和阈值过滤留出余量。
+    /// </summary>
+    private async Task<IReadOnlyList<TextChunk>> SearchCandidatesAsync(
+        string question, Guid? kbId, int topK, CancellationToken ct)
+    {
+        var limit = Math.Max(200, topK * 40);
+        var match = TextTokenizer.BuildMatchQuery(question);
+        if (match is not null)
+        {
+            try
+            {
+                var hits = await _store.SearchChunksByKeywordsAsync(match, kbId, limit, ct);
+                if (hits is not null) return hits;
+            }
+            catch (Exception ex)
+            {
+                _log.Debug("Retrieval", Texts.Get("log.retrieval.ftsFallback"), ex);
+            }
+        }
+
+        var chunks = await _store.ListChunksAsync(kbId ?? Guid.Empty, ct);
+        if (chunks.Count == 0 && kbId is null)
+        {
+            var kbs = await _store.ListKnowledgeBasesAsync(ct);
+            var all = new List<TextChunk>();
+            foreach (var kb in kbs)
+                all.AddRange(await _store.ListChunksAsync(kb.Id, ct));
+            chunks = all;
+        }
+        return chunks;
     }
 
     /// <summary>RRF 融合：score += 1/(k + rank)，rank 从 1 开始。</summary>
@@ -318,39 +346,7 @@ public sealed class RetrievalService : IRetrievalService
     }
 
     /// <summary>中文 bigram + 英文词元切分。公开便于回归验证。</summary>
-    public static List<string> Tokenize(string text)
-    {
-        var tokens = new List<string>();
-        var buffer = new System.Text.StringBuilder();
-
-        void FlushBuffer()
-        {
-            if (buffer.Length == 0) return;
-            tokens.Add(buffer.ToString().ToLowerInvariant());
-            buffer.Clear();
-        }
-
-        foreach (var c in text)
-        {
-            if (char.IsLetterOrDigit(c) && c < 0x4E00)
-            {
-                buffer.Append(c);
-            }
-            else
-            {
-                FlushBuffer();
-                if (c >= 0x4E00 && c <= 0x9FFF)
-                    tokens.Add(c.ToString()); // 单字作为兜底
-            }
-        }
-        FlushBuffer();
-
-        var cjkChars = text.Where(c => c >= 0x4E00 && c <= 0x9FFF).ToList();
-        for (var i = 0; i < cjkChars.Count - 1; i++)
-            tokens.Add(string.Concat(cjkChars[i], cjkChars[i + 1]));
-
-        return tokens;
-    }
+    public static List<string> Tokenize(string text) => TextTokenizer.Tokenize(text);
 
     /// <summary>查询词元在文档词元中的命中率（带词频饱和，避免长文档刷分）。公开便于回归验证。</summary>
     public static double Score(List<string> queryTokens, List<string> contentTokens)

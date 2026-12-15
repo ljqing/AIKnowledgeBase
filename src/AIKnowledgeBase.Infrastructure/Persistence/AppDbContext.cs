@@ -12,6 +12,7 @@ using Microsoft.Data.Sqlite;
 public sealed class AppDbContext : IDisposable
 {
     private readonly SqliteConnection _connection;
+    private readonly IAppLogger _log;
 
     public AppDbContext(string databasePath, string? vectorExtensionPath = null, IAppLogger? logger = null)
     {
@@ -21,6 +22,7 @@ public sealed class AppDbContext : IDisposable
             Directory.CreateDirectory(directory);
         }
 
+        _log = logger ?? NullAppLogger.Instance;
         _connection = new SqliteConnection($"Data Source={databasePath}");
         _connection.Open();
 
@@ -29,8 +31,7 @@ public sealed class AppDbContext : IDisposable
         VectorExtensionAvailable = SqliteVecLoader.TryLoad(_connection, vectorExtensionPath, out var error);
         VectorExtensionError = error;
         if (!VectorExtensionAvailable)
-            (logger ?? NullAppLogger.Instance).Warn("Database",
-                Texts.Format("log.db.vecFallback", error ?? ""));
+            _log.Warn("Database", Texts.Format("log.db.vecFallback", error ?? ""));
 
         InitializeSchema();
     }
@@ -170,6 +171,37 @@ public sealed class AppDbContext : IDisposable
         cmd.ExecuteNonQuery();
 
         MigrateLegacySchema();
+        InitializeKeywordIndex();
+    }
+
+    /// <summary>全文检索索引（ChunksFts）是否可用。</summary>
+    public bool KeywordIndexAvailable { get; private set; }
+
+    /// <summary>
+    /// 关键词检索索引：FTS5 虚拟表，词元由 TextTokenizer 预切好写入 Tokens 列，
+    /// 用 bm25 排序取候选集，替代"拉全表 + 现场分词"的 O(N) 扫描。
+    /// FTS5 不可用时只降级检索路径，不影响主流程。
+    /// </summary>
+    private void InitializeKeywordIndex()
+    {
+        try
+        {
+            using var cmd = _connection.CreateCommand();
+            cmd.CommandText = """
+                CREATE VIRTUAL TABLE IF NOT EXISTS ChunksFts USING fts5(
+                    ChunkId UNINDEXED,
+                    Tokens,
+                    tokenize = 'unicode61'
+                );
+                """;
+            cmd.ExecuteNonQuery();
+            KeywordIndexAvailable = true;
+        }
+        catch (SqliteException ex)
+        {
+            KeywordIndexAvailable = false;
+            _log.Warn("Database", Texts.Format("log.db.ftsUnavailable", ex.Message));
+        }
     }
 
     /// <summary>

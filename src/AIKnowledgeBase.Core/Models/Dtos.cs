@@ -19,6 +19,12 @@ public sealed record ChunkOptions
 {
     public int MaxTokens { get; init; } = 512;
     public int OverlapTokens { get; init; } = 50;
+
+    /// <summary>
+    /// 分块下限：低于该 token 数的碎片（页脚、孤立题号）尝试并入同来源的相邻块，
+    /// 无法合并时仍单独保留，避免内容丢失。
+    /// </summary>
+    public int MinTokens { get; init; } = 8;
 }
 
 public sealed record SearchResult
